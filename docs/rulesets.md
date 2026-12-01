@@ -47,6 +47,21 @@ to that repository, so a GitHub error can never look like "no rulesets" and
 trigger a re-create. Repositories earlier in the run may already have been
 applied; re-running converges, since an unchanged ruleset is left alone.
 
+## `gates/verified` and epic branches
+
+`gates/verified` is required on a repository's integration branch
+(`staging`, or `develop` in `pos-app-android`), pinned to integration 15368,
+and never on a `main` fed by a delivery PR, so delivery and release PRs are
+not blocked (`scripts/gates-verify.sh`). `test/rulesets-files.test.sh` checks
+both on every `rulesets/repos/*.json`.
+
+An epic branch, a `feat/*` branch other PRs merge into, gets its own ruleset
+that names its exact ref (`refs/heads/feat/<epic>`), added when the epic opens
+and removed when it lands. Not a `refs/heads/feat/*` pattern: ruleset
+conditions match ref names only, and that pattern would also cover every
+feature branch a PR merges from. A PR base of `main` is never in such a
+ruleset, so delivery and release PRs into `main` are untouched.
+
 ## Environment protection
 
 `rulesets/environments/.github.json` describes the two deployment environments
