@@ -101,6 +101,8 @@ real_repo() { new_repo "$1" "$(cat "$AI_CONFIG_CLASSIFIER")"; pkg 0.70.1 1.3.0; 
 if [ -r "${AI_CONFIG_CLASSIFIER:-}" ]; then
   real_repo r-owned; echo bumped > "$R/AGENTS.md"; commit owned
   expect "real list: AGENTS.md only" true
+  # With no merge base, an empty base would let the real classifier fall back to HEAD^..HEAD.
+  expect "real list: AGENTS.md only, base branch not fetched" false staging
   real_repo r-mixed; echo bumped > "$R/AGENTS.md"; echo y > "$R/app.ts"; commit mixed
   expect "real list: AGENTS.md + app.ts" false
   real_repo r-bump; pkg 0.70.2 1.3.0; lock 0.70.2 1.3.0; echo bumped > "$R/AGENTS.md"; commit bump
