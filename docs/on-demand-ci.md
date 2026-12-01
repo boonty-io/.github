@@ -125,21 +125,42 @@ does for a dispatched suite. When it accepts the range, `ci-request.yml`
 dispatches only `ai-config-only-workflows` and outputs that head as
 `ai-config-only-sha`. It does not narrow, and dispatches every suite, when
 the subset lacks `ai-config-verify.yml` or would leave out a workflow whose
-name matches `security`, `audit`, `secret`, `scan`, `codeql` or `gitleaks`.
+name matches `security`, `audit`, `secret`, `scan`, `codeql`, `gitleaks`,
+`dependency`, `trivy`, `snyk`, `sast`, `osv` or `sonar`.
 
 **`ci-hint.yml` only follows.** It posts `success` "Skipped: only
 ai-config-owned files changed" on each of `ai-config-only-contexts` that has
 no verdict yet, and only when `ai-config-only-sha` equals the PR head it reads
 itself on a full, unforced request: a head that moved in between gets
-nothing. A list naming a context that matches the patterns above, `verify` or
-`ai-config` voids the skip entirely, so the verify context is never skipped.
+nothing. Just before each of those POSTs it reads the head and that context's
+latest status again, and posts only if neither changed since the run started,
+so a faster `/ci force` or label run that reset the line wins. Its job runs
+requests on one PR one after the other (concurrency group per PR, never
+cancelled); GitHub keeps one queued run per group, so a newer request can
+replace a queued one, and the re-read covers that order too.
+
+`ai-config-only-contexts` is an allowlist: every entry must be `ci/<kind>` with
+kind `unit`, `integration`, `e2e`, `build`, `legacy`, `preview`, `tests` or
+`checks`. One entry outside it voids the skip entirely. A name matching the
+workflow patterns above, `verify` or `ai-config` is refused as well, as a
+second layer. The real control is the list itself: the consumer writes it in
+its caller, which the default branch holds (see "Who can set the inputs").
+
+**ai-config-verify always runs and is never skipped.** `ci-request.yml`
+narrows only to a subset that includes `ai-config-verify.yml`, and the context
+that workflow reports (`ci/verify` in webapp-admin and api-webapp,
+`ci/ai-config` in api-pos) is never in the allowlist, so a skipped list that
+names it voids the skip. Its verdict is therefore always a real run.
 
 **A skip never outlives its decision.** Statuses are per commit, so a new push
 starts with none. On the same head, any later label, `/ci`, `/ci force` or
 `/ci <workflows>` request that is not a confirmed ai-config-only one sets each
 earlier "Skipped" line back to pending ("Requested: running", or "Not run
 yet" for a partial request), and the suites' own verdicts replace it. "Ready"
-leaves it, as it dispatches nothing on a head that already ran.
+leaves it, as it dispatches nothing on a head that already ran. So a partial
+`/ci <workflows>` on a bump PR turns every skipped line back to pending, and
+the lines whose suites it did not run stay pending until a full `/ci` or the
+label.
 
 **It fails closed.** No merge base, a head that does not resolve, a base with
 no copy or an empty copy of the classifier, and every refusal of the
@@ -156,6 +177,13 @@ the inputs, but only by editing its own `.github/workflows/ci-request.yml`,
 which no ai-config-owned path covers: that PR is never ai-config-only. A
 writer who edits workflows could post statuses without this feature anyway.
 `merge_group` and `push` never start `ci-request.yml`.
+
+The classifier tests (`test/ai-config-only.test.sh`) run against a pinned
+copy of ai-config's classifier, `test/fixtures/ai-config-classifier/`, whose
+ai-config blob and sha256 the test checks. Whoever changes ai-config's
+`hooks/ai-config-only-change.sh` refreshes that copy and both lines in a
+boonty-io/.github PR; until then the tests exercise the older list, while consumers
+always run their own base copy.
 
 Not covered here, per consumer:
 

@@ -17,6 +17,17 @@ export GIT_CEILING_DIRECTORIES="$work" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NO
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 fail=0; n=0
 [ -s "$classifier" ] || { echo "✗ no classifier at $classifier"; exit 1; }
+# The fixture is ai-config blob 7e53f45f… of hooks/ai-config-only-change.sh at commit cd43c5d5…; refresh
+# both lines together (docs/on-demand-ci.md, "Opt-in: ai-config-only pull requests").
+fixture_blob=7e53f45fe762343cd5bf1c866b970c24417213e0
+fixture_sha256=89716059678bbec324062978dbd60f6bb1e6b8c7f5b46e54baed72b1f3998de4
+if [ -z "${AI_CONFIG_CLASSIFIER:-}" ]; then
+  n=$((n + 1))
+  got_sha=$( (sha256sum "$classifier" 2>/dev/null || shasum -a 256 "$classifier") | cut -d' ' -f1)
+  got_blob=$(git hash-object "$classifier")
+  if [ "$got_sha" = "$fixture_sha256" ] && [ "$got_blob" = "$fixture_blob" ]; then echo "✓ fixture is ai-config blob $fixture_blob (sha256 $fixture_sha256)"
+  else echo "✗ fixture drifted: sha256 $got_sha, blob $got_blob"; fail=$((fail + 1)); fi
+fi
 
 LOCK='lockfileVersion: '"'"'9.0'"'"'
 

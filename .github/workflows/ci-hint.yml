@@ -55,8 +55,11 @@ on:
           Opt-in, paired with ci-request.yml's `ai-config-only-workflows`. The contexts of the suites
           that input leaves out: when ci-request narrowed the dispatch for the PR's current head
           (`ai-config-only-sha`), they are set to `success` "Skipped: ...", so the required checks do
-          not stay pending. A context matching security, audit, secret, scan, codeql, gitleaks, verify
-          or ai-config (any case) voids the whole list. Empty: never.
+          not stay pending. An allowlist: every entry must be `ci/<kind>` with kind one of unit,
+          integration, e2e, build, legacy, preview, tests, checks, and none may match the denylist
+          (security, audit, secret, scan, codeql, gitleaks, dependency, trivy, snyk, sast, osv, sonar,
+          verify, ai-config; any case). One entry outside voids the whole list. Never list the
+          context ai-config-verify reports. Empty: never.
         required: false
         default: ''
         type: string
@@ -73,6 +76,13 @@ permissions: {}
 jobs:
   hint:
     name: hint
+    # Requests on one PR run one after the other, so a slower run cannot post its
+    # "Skipped" success after a later `/ci force` or label run reset it. GitHub keeps
+    # one pending run per group: a newer request replaces a queued one, never a
+    # running one. The re-read before each success POST covers the rest.
+    concurrency:
+      group: ci-hint-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}-${{ (github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'ready_for_review' && github.event.pull_request.draft) && 'hint' || 'request' }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -160,12 +170,25 @@ jobs:
           confirmed=false
           if [ "$GO" = "true" ] && [ -z "$WORKFLOWS" ] && [ "$FORCE" != "true" ] && [ "$aoc" != ",," ] \
             && [ -n "$ONLY_SHA" ] && [ "$ONLY_SHA" = "$sha" ]; then
-            if [[ "${aoc,,}" =~ (security|audit|secret|scan|codeql|gitleaks|verify|ai-config) ]]; then
-              echo "::warning title=ci-hint::ai-config-only-contexts lists a security, audit, secret-scan or verify context (${BASH_REMATCH[1]}): no context is skipped"
-            else
-              confirmed=true
-            fi
+            confirmed=true
+            IFS=',' read -r -a skippable <<< "${aoc:1:${#aoc}-2}"
+            for k in "${skippable[@]}"; do
+              # Allowlist first; the denylist is a second layer for a future allowlist entry.
+              if ! [[ "$k" =~ ^ci/(unit|integration|e2e|build|legacy|preview|tests|checks)$ ]] \
+                || [[ "${k,,}" =~ (security|audit|secret|scan|codeql|gitleaks|dependency|trivy|snyk|sast|osv|sonar|verify|ai-config) ]]; then
+                echo "::warning title=ci-hint::ai-config-only-contexts lists '$k', not a skippable kind (ci/unit, ci/integration, ci/e2e, ci/build, ci/legacy, ci/preview, ci/tests, ci/checks): no context is skipped"
+                confirmed=false
+              fi
+            done
           fi
+          # Just before a success POST: the head and this context's latest status must be
+          # what this run read at the start. A run that reset the line meanwhile wins.
+          unchanged() {
+            [ "$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)" = "$sha" ] || return 1
+            gh api "repos/$GITHUB_REPOSITORY/commits/$sha/statuses" --paginate \
+              --jq '.[] | [.context, .created_at, (.description // "")] | @tsv' > statuses-now.tsv
+            [ "$(awk -F'\t' -v c="$c" '$1 == c { print; exit }' statuses-now.tsv)" = "$row" ]
+          }
           post() {
             gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$sha" \
               -f state="$1" -f context="$c" -f target_url="$3" -f description="$2" >/dev/null
@@ -193,6 +216,7 @@ jobs:
             fi
             if [ "$confirmed" = true ] && [ "$listed" = true ]; then
               [ "$(scripts/ci-hint-should-post.sh "$GO" "$SOURCE" "$STARTED" "$created" "$desc" "$FORCE")" = yes ] || continue
+              unchanged || { echo "not posting $c: the head or its status changed since this run read them"; continue; }
               post success "$skip_desc" "$DOCS#opt-in-ai-config-only-pull-requests"
               continue
             fi

@@ -77,6 +77,10 @@ ONLY=true AOW=b.yml run_case no-verify false none.json none.json
 if has 'dispatch a.yml' && has 'dispatch b.yml' && ! sha_out; then ok "subset without ai-config-verify.yml: every suite dispatched, no sha"; else ko "no-verify: $LOG / $OUT"; fi
 DEFAULTS=a.yml,Security.yml,ai-config-verify.yml ONLY=true AOW=ai-config-verify.yml run_case deny false none.json none.json
 if has 'dispatch a.yml' && has 'dispatch Security.yml' && has 'dispatch ai-config-verify.yml' && ! sha_out; then ok "a security suite would be skipped: every suite dispatched, no sha"; else ko "deny: $LOG / $OUT"; fi
+for w in dependency-review.yml trivy.yml snyk.yml sast.yml osv-scanner.yml sonar.yml; do
+  DEFAULTS=a.yml,$w,ai-config-verify.yml ONLY=true AOW=ai-config-verify.yml run_case "deny-$w" false none.json none.json
+  if has "dispatch $w" && has 'dispatch a.yml' && ! sha_out; then ok "$w would be skipped: every suite dispatched, no sha"; else ko "deny $w: $LOG / $OUT"; fi
+done
 DEFAULTS=$V ONLY=true AOW=ai-config-verify.yml,c.yml run_case not-listed false none.json none.json
 if hasnt dispatch && grep -q "not one of the dispatchable" "$work/not-listed/out" && ! sha_out; then ok "subset names an unlisted workflow: refused, nothing dispatched"; else ko "not-listed: $LOG"; fi
 

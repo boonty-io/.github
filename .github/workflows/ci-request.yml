@@ -54,8 +54,8 @@ on:
         description: >-
           Opt-in. The subset of `workflows` to dispatch, instead of all of them, when the PR changes
           only ai-config-owned content. It must include `ai-config-verify.yml`, and no workflow it
-          leaves out may match security, audit, secret, scan, codeql or gitleaks (any case); otherwise
-          every suite runs. Pair it with ci-hint.yml's `ai-config-only-contexts` and
+          leaves out may match security, audit, secret, scan, codeql, gitleaks, dependency, trivy,
+          snyk, sast, osv or sonar (any case); otherwise every suite runs. Pair it with ci-hint.yml's `ai-config-only-contexts` and
           `ai-config-only-sha`. Empty: every request dispatches every suite.
         required: false
         default: ''
@@ -222,7 +222,7 @@ jobs:
             IFS=',' read -r -a all <<< "$DEFAULT_WORKFLOWS"
             for w in "${all[@]}"; do
               [[ ",$AI_CONFIG_ONLY_WORKFLOWS," != *",$w,"* ]] || continue
-              if [[ "${w,,}" =~ (security|audit|secret|scan|codeql|gitleaks) ]]; then why="it would skip $w"; fi
+              if [[ "${w,,}" =~ (security|audit|secret|scan|codeql|gitleaks|dependency|trivy|snyk|sast|osv|sonar) ]]; then why="it would skip $w"; fi
             done
             if [ -n "$why" ]; then
               echo "::warning title=ci-request::only ai-config-owned files changed, but $why: dispatching every suite"
