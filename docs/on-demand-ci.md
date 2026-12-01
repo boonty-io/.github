@@ -84,7 +84,8 @@ lists:
   and overwrites. A partial `/ci tests.yml` posts nothing.
 
 The suite's own `ci-status` step replaces the line with the verdict; a pending
-line never satisfies a required check. The per-context rule is
+line never satisfies a required check (the opt-in ai-config-only skip below
+is the one `success` the hint posts). The per-context rule is
 `scripts/ci-hint-should-post.sh` (tested by `test/ci-hint-should-post.test.sh`).
 
 It is a separate reusable workflow because it needs `statuses: write`: a
@@ -97,43 +98,64 @@ both trigger sets, the `ci-hint.yml` job, and the concurrency group.
 ### Opt-in: ai-config-only pull requests
 
 An `@boonty-io/ai-config` bump changes coding-tool files only, so it need not
-pay for the suites, the E2E runs or a preview. A consumer opts in with two
-inputs that name the same split:
+pay for the suites and the E2E runs on the pull request. A consumer opts in on
+its caller, with the hint job waiting for the request job:
 
 ```yaml
   request:
     with:
       workflows: tests.yml,ci.yml,ai-config-verify.yml
-      ai-config-only-workflows: ai-config-verify.yml   # still dispatched
+      ai-config-only-workflows: ai-config-verify.yml       # still dispatched
   hint:
+    needs: request
     with:
       contexts: ci/tests,ci/build,ci/verify
-      ai-config-only-contexts: ci/tests,ci/build       # the contexts of the suites left out
+      ai-config-only-contexts: ci/tests,ci/build           # the contexts of the suites left out
+      ai-config-only-sha: ${{ needs.request.outputs.ai-config-only-sha }}
 ```
 
-On a full, unforced request (label, `/ci`, ready PR) both jobs check out the
-PR (full history) and run `scripts/ai-config-only.sh <base> <head>` (tested by
+**Classified once, in `ci-request.yml`.** On a full, unforced request (label,
+`/ci`, ready PR) it resolves the PR head once, checks the PR out at that sha
+(full history) and runs `scripts/ai-config-only.sh <base> <head>` (tested by
 `test/ai-config-only.test.sh`). The ownership list is not in this repository:
 the script runs the base commit's copy of ai-config's classifier,
 `.claude/hooks/ai-config-only-change.sh`, on the range from the merge base of
 `origin/<base>` and the head, as ai-config's `ai-config-only-change` action
 does for a dispatched suite. When it accepts the range, `ci-request.yml`
-dispatches only `ai-config-only-workflows` (it must be a subset of
-`workflows`, or the request fails) and `ci-hint.yml` posts `success`
-"Skipped: only ai-config-owned files changed" on each of
-`ai-config-only-contexts` that carries no verdict yet, so the required checks
-of the suites left out do not stay pending.
+dispatches only `ai-config-only-workflows` and outputs that head as
+`ai-config-only-sha`. It does not narrow, and dispatches every suite, when
+the subset lacks `ai-config-verify.yml` or would leave out a workflow whose
+name matches `security`, `audit`, `secret`, `scan`, `codeql` or `gitleaks`.
 
-It fails closed: no merge base, a head that does not resolve, a base that is
-the head, a base with no copy or an empty copy of the classifier, and every
-refusal of the classifier (a path it does not own, a merge head, a
-`pnpm-lock.yaml` change without the `package.json` line, or one that moves any
-package outside ai-config's own closure) read "not ai-config-only", and every
-suite runs. A PR that edits the classifier is judged by the copy it replaces,
-and `ai-config-verify`, which is always dispatched, fails an edited copy: keep
-it required. `/ci force` and `/ci <workflows>` are never classified. Keep any
-audit or secret-scan suite out of the skipped set: the classifier does not
-check the version of a new package in ai-config's closure.
+**`ci-hint.yml` only follows.** It posts `success` "Skipped: only
+ai-config-owned files changed" on each of `ai-config-only-contexts` that has
+no verdict yet, and only when `ai-config-only-sha` equals the PR head it reads
+itself on a full, unforced request: a head that moved in between gets
+nothing. A list naming a context that matches the patterns above, `verify` or
+`ai-config` voids the skip entirely, so the verify context is never skipped.
+
+**A skip never outlives its decision.** Statuses are per commit, so a new push
+starts with none. On the same head, any later label, `/ci`, `/ci force` or
+`/ci <workflows>` request that is not a confirmed ai-config-only one sets each
+earlier "Skipped" line back to pending ("Requested: running", or "Not run
+yet" for a partial request), and the suites' own verdicts replace it. "Ready"
+leaves it, as it dispatches nothing on a head that already ran.
+
+**It fails closed.** No merge base, a head that does not resolve, a base with
+no copy or an empty copy of the classifier, and every refusal of the
+classifier (a path it does not own, a merge head, a `pnpm-lock.yaml` change
+without the `package.json` line, or one that moves any package outside
+ai-config's own closure) read "not ai-config-only", and every suite runs. A PR
+that edits the classifier is judged by the copy it replaces, and
+`ai-config-verify` fails an edited copy: keep it required.
+
+**Who can set the inputs.** `issue_comment` runs the caller from the default
+branch. `pull_request` events (labeled, opened, reopened, synchronize,
+ready_for_review) run the caller from the PR's merge commit, so a PR can set
+the inputs, but only by editing its own `.github/workflows/ci-request.yml`,
+which no ai-config-owned path covers: that PR is never ai-config-only. A
+writer who edits workflows could post statuses without this feature anyway.
+`merge_group` and `push` never start `ci-request.yml`.
 
 Not covered here, per consumer:
 

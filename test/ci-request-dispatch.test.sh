@@ -35,14 +35,14 @@ chmod +x "$work/bin/gh"
 
 # case <name> <force> <a.yml fixture|-> <b.yml fixture|-> — runs the step in a fresh dir
 run_case() {
-  local d="$work/$1"; mkdir -p "$d/runs" "$d/ws/scripts"; : > "$d/log"
+  local d="$work/$1"; mkdir -p "$d/runs" "$d/ws/scripts"; : > "$d/log"; : > "$d/ghout"
   cp "$root/scripts/ci-request-already-ran.sh" "$d/ws/scripts/"
   [ "$3" = - ] || cp "$here/fixtures/runs/$3" "$d/runs/a.yml.json"
   [ "$4" = - ] || cp "$here/fixtures/runs/$4" "$d/runs/b.yml.json"
   (cd "$d/ws" && env PATH="$work/bin:$PATH" RUNS_DIR="$d/runs" GH_LOG="$d/log" GITHUB_REPOSITORY=o/r \
-    PR=9 HEAD_REF=feat/x HEAD_SHA=abcdef1234567 BASE=main DEFAULT_WORKFLOWS=a.yml,b.yml OVERRIDE_WORKFLOWS= \
+    PR=9 HEAD_REF=feat/x HEAD_SHA=abcdef1234567 BASE=main DEFAULT_WORKFLOWS="${DEFAULTS:-a.yml,b.yml}" OVERRIDE_WORKFLOWS= GITHUB_OUTPUT="$d/ghout" \
     FORCE="$2" COMMAND=/ci ONLY="${ONLY:-}" AI_CONFIG_ONLY_WORKFLOWS="${AOW:-}" bash -e "$work/step.sh" >"$d/out" 2>&1) || echo "exit $?" >> "$d/log"
-  LOG="$(cat "$d/log")"
+  LOG="$(cat "$d/log")"; OUT="$(cat "$d/ghout")"
 }
 has() { printf '%s\n' "$LOG" | grep -qxF -- "$1"; }
 hasnt() { ! printf '%s\n' "$LOG" | grep -qF -- "$1"; }
@@ -63,15 +63,22 @@ if has 'dispatch a.yml' && has 'dispatch b.yml' && hasnt comment; then ok "/ci f
 run_case api-down false - -
 if has 'dispatch a.yml' && has 'dispatch b.yml'; then ok "runs API unreadable: both dispatched"; else ko "api-down: $LOG"; fi
 
-# An ai-config-only head dispatches only the workflows the caller named for it.
-ONLY=true AOW=b.yml run_case ai-config-only false none.json none.json
-if hasnt 'dispatch a.yml' && has 'dispatch b.yml'; then ok "ai-config-only head: only the named subset dispatched"; else ko "ai-config-only: $LOG"; fi
-ONLY=false AOW=b.yml run_case not-only false none.json none.json
-if has 'dispatch a.yml' && has 'dispatch b.yml'; then ok "classifier says no: every suite dispatched"; else ko "not-only: $LOG"; fi
-ONLY= AOW=b.yml run_case unclassified false none.json none.json
-if has 'dispatch a.yml' && has 'dispatch b.yml'; then ok "no classification (step skipped): every suite dispatched"; else ko "unclassified: $LOG"; fi
-ONLY=true AOW=c.yml run_case not-listed false none.json none.json
-if hasnt dispatch && printf '%s' "$(cat "$work/not-listed/out")" | grep -q "not one of the dispatchable"; then ok "subset names an unlisted workflow: refused, nothing dispatched"; else ko "not-listed: $LOG"; fi
+# An ai-config-only head dispatches only the workflows the caller named for it,
+# and hands the head sha to ci-hint (output ai_config_only_sha) only then.
+sha_out() { printf '%s\n' "$OUT" | grep -qxF 'ai_config_only_sha=abcdef1234567'; }
+V=a.yml,ai-config-verify.yml
+DEFAULTS=$V ONLY=true AOW=ai-config-verify.yml run_case ai-config-only false none.json none.json
+if hasnt 'dispatch a.yml' && has 'dispatch ai-config-verify.yml' && sha_out; then ok "ai-config-only head: only the named subset dispatched, sha handed on"; else ko "ai-config-only: $LOG / $OUT"; fi
+DEFAULTS=$V ONLY=false AOW=ai-config-verify.yml run_case not-only false none.json none.json
+if has 'dispatch a.yml' && has 'dispatch ai-config-verify.yml' && ! sha_out; then ok "classifier says no: every suite dispatched, no sha"; else ko "not-only: $LOG / $OUT"; fi
+DEFAULTS=$V ONLY= AOW=ai-config-verify.yml run_case unclassified false none.json none.json
+if has 'dispatch a.yml' && has 'dispatch ai-config-verify.yml' && ! sha_out; then ok "no classification (step skipped): every suite dispatched, no sha"; else ko "unclassified: $LOG / $OUT"; fi
+ONLY=true AOW=b.yml run_case no-verify false none.json none.json
+if has 'dispatch a.yml' && has 'dispatch b.yml' && ! sha_out; then ok "subset without ai-config-verify.yml: every suite dispatched, no sha"; else ko "no-verify: $LOG / $OUT"; fi
+DEFAULTS=a.yml,Security.yml,ai-config-verify.yml ONLY=true AOW=ai-config-verify.yml run_case deny false none.json none.json
+if has 'dispatch a.yml' && has 'dispatch Security.yml' && has 'dispatch ai-config-verify.yml' && ! sha_out; then ok "a security suite would be skipped: every suite dispatched, no sha"; else ko "deny: $LOG / $OUT"; fi
+DEFAULTS=$V ONLY=true AOW=ai-config-verify.yml,c.yml run_case not-listed false none.json none.json
+if hasnt dispatch && grep -q "not one of the dispatchable" "$work/not-listed/out" && ! sha_out; then ok "subset names an unlisted workflow: refused, nothing dispatched"; else ko "not-listed: $LOG"; fi
 
 echo; echo "$((n - fail))/$n passed"
 [ "$fail" -eq 0 ]

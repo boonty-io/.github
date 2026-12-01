@@ -53,4 +53,5 @@ jobs:
       statuses: write
     with:
       contexts: ci/tests,ci/build
-      # ai-config-only-contexts: ci/tests,ci/build
+      # ai-config-only-contexts: ci/tests,ci/build   # with `needs: request` on this job
+      # ai-config-only-sha: ${{ needs.request.outputs.ai-config-only-sha }}
