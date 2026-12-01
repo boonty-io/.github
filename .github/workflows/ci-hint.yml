@@ -47,6 +47,14 @@ on:
         required: false
         default: '/ci'
         type: string
+      ai-config-only-contexts:
+        description: >-
+          Opt-in, paired with ci-request.yml's `ai-config-only-workflows`. The contexts of the suites
+          that input leaves out: on a PR that changes only ai-config-owned content they are set to
+          `success` "Skipped: ...", so the required checks do not stay pending. Empty: never.
+        required: false
+        default: ''
+        type: string
 
 permissions: {}
 
@@ -74,6 +82,7 @@ jobs:
           sparse-checkout: |
             scripts/ci-request-decide.sh
             scripts/ci-hint-should-post.sh
+            scripts/ai-config-only.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -86,6 +95,39 @@ jobs:
           set -euo pipefail
           echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           scripts/ci-request-decide.sh "$GITHUB_EVENT_PATH" | tee -a "$GITHUB_OUTPUT"
+
+      # Same classification as ci-request.yml, on the same full, unforced requests.
+      - name: Resolve the pull request head
+        id: pr
+        if: inputs.ai-config-only-contexts != '' && steps.decide.outputs.go == 'true' && steps.decide.outputs.workflows == '' && steps.decide.outputs.force != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.decide.outputs.pr }}
+        run: |
+          set -euo pipefail
+          gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid,baseRefName,isCrossRepository > head.json
+          [ "$(jq -r .isCrossRepository head.json)" != "true" ] || exit 0
+          { echo "head_sha=$(jq -r .headRefOid head.json)"; echo "base=$(jq -r .baseRefName head.json)"; } >> "$GITHUB_OUTPUT"
+
+      - name: Check out the pull request
+        if: steps.pr.outputs.head_sha != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify the change
+        id: aio
+        if: steps.pr.outputs.head_sha != ''
+        working-directory: repo
+        env:
+          BASE: ${{ steps.pr.outputs.base }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          "$GITHUB_WORKSPACE/scripts/ai-config-only.sh" "$BASE" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
 
       # `/ci tests.yml` dispatches a subset, and which context each suite
       # reports is not known here, so a partial request posts nothing rather
@@ -103,6 +145,8 @@ jobs:
           LABEL: ${{ inputs.label }}
           COMMAND: ${{ inputs.command }}
           DOCS: https://github.com/boonty-io/.github/blob/main/docs/on-demand-ci.md
+          ONLY: ${{ steps.aio.outputs.only }}
+          AI_CONFIG_ONLY_CONTEXTS: ${{ inputs.ai-config-only-contexts }}
         run: |
           set -euo pipefail
           gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid,headRefName,isCrossRepository,isDraft > pr.json
@@ -137,7 +181,13 @@ jobs:
             created="$(printf '%s' "$row" | cut -f2)"
             desc="$(printf '%s' "$row" | cut -f3)"
             [ "$(scripts/ci-hint-should-post.sh "$GO" "$SOURCE" "$STARTED" "$created" "$desc" "$FORCE")" = yes ] || continue
+            state=pending c_desc="$state_desc" c_url="$url"
+            # A suite ci-request.yml did not dispatch because the PR is ai-config-only:
+            # its required context reads success, never pending forever.
+            if [ "$ONLY" = "true" ] && [[ ",${AI_CONFIG_ONLY_CONTEXTS//[[:space:]]/}," == *",$c,"* ]]; then
+              state=success c_desc="Skipped: only ai-config-owned files changed" c_url="$DOCS#opt-in-ai-config-only-pull-requests"
+            fi
             gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$sha" \
-              -f state=pending -f context="$c" -f target_url="$url" -f description="$state_desc" >/dev/null
-            echo "posted $c: $state_desc"
+              -f state="$state" -f context="$c" -f target_url="$c_url" -f description="$c_desc" >/dev/null
+            echo "posted $c: $state $c_desc"
           done

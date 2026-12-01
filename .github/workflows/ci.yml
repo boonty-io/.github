@@ -54,6 +54,7 @@ jobs:
       - run: test/ci-request-decide.test.sh
       - run: test/ci-hint-should-post.test.sh
       - run: test/ci-request-already-ran.test.sh
+      - run: test/ai-config-only.test.sh
       - run: test/rulesets.test.sh
       - run: test/rulesets-workflow-files.test.sh
       - run: test/rulesets-files.test.sh

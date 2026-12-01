@@ -41,6 +41,8 @@ jobs:
       pull-requests: write
     with:
       workflows: tests.yml,ci.yml
+      # Opt-in (docs/on-demand-ci.md, "ai-config-only pull requests"); pair with the hint's input.
+      # ai-config-only-workflows: ai-config-verify.yml
 
   hint:
     if: github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'ci:run') || github.event_name == 'issue_comment' && github.event.issue.pull_request && startsWith(github.event.comment.body, '/ci')
@@ -51,3 +53,4 @@ jobs:
       statuses: write
     with:
       contexts: ci/tests,ci/build
+      # ai-config-only-contexts: ci/tests,ci/build

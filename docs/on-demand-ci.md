@@ -94,6 +94,55 @@ reusable workflow cannot ask for more than its caller grants, so putting it in
 The caller to copy is [`templates/ci-request.yml`](../templates/ci-request.yml):
 both trigger sets, the `ci-hint.yml` job, and the concurrency group.
 
+### Opt-in: ai-config-only pull requests
+
+An `@boonty-io/ai-config` bump changes coding-tool files only, so it need not
+pay for the suites, the E2E runs or a preview. A consumer opts in with two
+inputs that name the same split:
+
+```yaml
+  request:
+    with:
+      workflows: tests.yml,ci.yml,ai-config-verify.yml
+      ai-config-only-workflows: ai-config-verify.yml   # still dispatched
+  hint:
+    with:
+      contexts: ci/tests,ci/build,ci/verify
+      ai-config-only-contexts: ci/tests,ci/build       # the contexts of the suites left out
+```
+
+On a full, unforced request (label, `/ci`, ready PR) both jobs check out the
+PR (full history) and run `scripts/ai-config-only.sh <base> <head>` (tested by
+`test/ai-config-only.test.sh`). The ownership list is not in this repository:
+the script runs the base commit's copy of ai-config's classifier,
+`.claude/hooks/ai-config-only-change.sh`, on the range from the merge base of
+`origin/<base>` and the head, as ai-config's `ai-config-only-change` action
+does for a dispatched suite. When it accepts the range, `ci-request.yml`
+dispatches only `ai-config-only-workflows` (it must be a subset of
+`workflows`, or the request fails) and `ci-hint.yml` posts `success`
+"Skipped: only ai-config-owned files changed" on each of
+`ai-config-only-contexts` that carries no verdict yet, so the required checks
+of the suites left out do not stay pending.
+
+It fails closed: no merge base, a head that does not resolve, a base that is
+the head, a base with no copy or an empty copy of the classifier, and every
+refusal of the classifier (a path it does not own, a merge head, a
+`pnpm-lock.yaml` change without the `package.json` line, or one that moves any
+package outside ai-config's own closure) read "not ai-config-only", and every
+suite runs. A PR that edits the classifier is judged by the copy it replaces,
+and `ai-config-verify`, which is always dispatched, fails an edited copy: keep
+it required. `/ci force` and `/ci <workflows>` are never classified. Keep any
+audit or secret-scan suite out of the skipped set: the classifier does not
+check the version of a new package in ai-config's closure.
+
+Not covered here, per consumer:
+
+- `merge_group` runs every suite again. A queue-merged bump still pays once,
+  unless the suite classifies its own `merge_group` run (ai-config's
+  `ai-config-only-change` action, as crm's `checks.yml` does).
+- Vercel previews and deploys are the project's `ignoreCommand` (ai-config
+  shared/42, "Not a hook", call site 1), which this repository does not run.
+
 ### Prefilter: non-requests bill nothing
 
 Every label, every PR comment and every issue comment starts a `ci-request` run. Without a job

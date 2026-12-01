@@ -50,6 +50,14 @@ on:
         required: false
         default: '/ci'
         type: string
+      ai-config-only-workflows:
+        description: >-
+          Opt-in. The subset of `workflows` to dispatch, instead of all of them, when the PR changes
+          only ai-config-owned content (e.g. `ai-config-verify.yml`). Pair it with ci-hint.yml's
+          `ai-config-only-contexts`. Empty: every request dispatches every suite.
+        required: false
+        default: ''
+        type: string
     outputs:
       requested:
         description: '`true` when the event was a CI request and the suites were dispatched.'
@@ -87,6 +95,7 @@ jobs:
           sparse-checkout: |
             scripts/ci-request-decide.sh
             scripts/ci-request-already-ran.sh
+            scripts/ai-config-only.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -152,6 +161,29 @@ jobs:
             echo "base=$(jq -r .baseRefName pr.json)"
           } >> "$GITHUB_OUTPUT"
 
+      # An ai-config-only PR (docs/on-demand-ci.md, "ai-config-only pull requests")
+      # dispatches only `ai-config-only-workflows`. Only a full, unforced request is
+      # classified: `/ci force` and `/ci <workflows>` run what they ask for.
+      - name: Check out the pull request
+        if: steps.pr.outputs.head_sha != '' && inputs.ai-config-only-workflows != '' && steps.decide.outputs.workflows == '' && steps.decide.outputs.force != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify the change
+        id: aio
+        if: steps.pr.outputs.head_sha != '' && inputs.ai-config-only-workflows != '' && steps.decide.outputs.workflows == '' && steps.decide.outputs.force != 'true'
+        working-directory: repo
+        env:
+          BASE: ${{ steps.pr.outputs.base }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          "$GITHUB_WORKSPACE/scripts/ai-config-only.sh" "$BASE" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
+
       - name: Consume the label
         if: steps.decide.outputs.go == 'true' && steps.decide.outputs.source == 'label'
         env:
@@ -172,8 +204,15 @@ jobs:
           OVERRIDE_WORKFLOWS: ${{ steps.decide.outputs.workflows }}
           FORCE: ${{ steps.decide.outputs.force }}
           COMMAND: ${{ inputs.command }}
+          ONLY: ${{ steps.aio.outputs.only }}
+          AI_CONFIG_ONLY_WORKFLOWS: ${{ inputs.ai-config-only-workflows }}
         run: |
           set -euo pipefail
+          if [ "$ONLY" = "true" ]; then
+            # Checked against `workflows` below, like a `/ci <workflows>` override.
+            echo "::notice title=ci-request::only ai-config-owned files changed: dispatching ${AI_CONFIG_ONLY_WORKFLOWS} only"
+            OVERRIDE_WORKFLOWS="$AI_CONFIG_ONLY_WORKFLOWS"
+          fi
           list="${OVERRIDE_WORKFLOWS:-$DEFAULT_WORKFLOWS}"
           if [ -n "$OVERRIDE_WORKFLOWS" ]; then
             # An override may only name workflows the consumer listed.
