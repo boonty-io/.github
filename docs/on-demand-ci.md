@@ -81,7 +81,8 @@ lists:
   verdict either: `ci-request.yml` may skip that suite as passed or running, and
   the hint cannot tell which suite a context belongs to, so a failed line keeps
   reading "failed" until the re-run posts. `/ci force` dispatches every suite
-  and overwrites. A partial `/ci tests.yml` posts nothing.
+  and overwrites. A partial `/ci tests.yml` posts no running line; it only
+  withdraws an earlier ai-config-only skip (below).
 
 The suite's own `ci-status` step replaces the line with the verdict; a pending
 line never satisfies a required check (the opt-in ai-config-only skip below
