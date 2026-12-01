@@ -3,8 +3,9 @@
 #  - every required `gates/verified` is pinned to integration 15368 (GitHub
 #    Actions, which posts it): unpinned, any status of that name satisfies it.
 #  - release exemption: in a repository whose staging or develop ruleset
-#    requires `gates/verified`, no main ruleset requires it, so a delivery PR
-#    (staging→main, develop→main) is never blocked (scripts/gates-verify.sh).
+#    requires `gates/verified`, no ruleset naming refs/heads/main requires it,
+#    so a delivery PR (staging→main, develop→main) is not blocked. A
+#    ~DEFAULT_BRANCH include is not checked.
 #  - api-pos staging requires it.
 # Run: test/rulesets-files.test.sh
 set -uo pipefail

@@ -50,10 +50,13 @@ applied; re-running converges, since an unchanged ruleset is left alone.
 ## `gates/verified` and epic branches
 
 `gates/verified` is required on a repository's integration branch
-(`staging`, or `develop` in `pos-app-android`), pinned to integration 15368,
-and never on a `main` fed by a delivery PR, so delivery and release PRs are
-not blocked (`scripts/gates-verify.sh`). `test/rulesets-files.test.sh` checks
-both on every `rulesets/repos/*.json`.
+(`staging`, or `develop` in `pos-app-android`), pinned to integration 15368.
+Repositories with no `staging` (ai-config, pos-android-e2e_autotests) also
+require it on `main`. It is never required on a `main` fed by a delivery PR,
+so delivery and release PRs are not blocked. `test/rulesets-files.test.sh`
+checks the pin on every `rulesets/repos/*.json`, and checks that no ruleset
+naming `refs/heads/main` requires it where staging or develop does
+(`~DEFAULT_BRANCH` includes are not checked).
 
 An epic branch, a `feat/*` branch other PRs merge into, gets its own ruleset
 that names its exact ref (`refs/heads/feat/<epic>`), added when the epic opens
