@@ -30,4 +30,4 @@ A base without the matcher, meaning a consumer on an ai-config release older tha
 - **No PR code runs.** The caller's checkout is used for its history only. The script comes from this repository, at the workflow's own commit.
 - **Read-only.** `pull_request` and `merge_group`, with `contents: read` and no secrets.
 
-Tests: `test/coauthor-check.test.sh` builds throwaway repositories with a stub matcher, and covers a clean range, a rejected commit, a neutered head copy, a base without the matcher, an unreadable range and a missing input.
+Tests: `test/coauthor-check.test.sh` builds throwaway repositories with a stub matcher, and covers a clean range, a rejected commit, a neutered head copy, a base without the matcher, an unreadable range and a missing input. Three static cases check that the workflow reads its range from `merge_group` when there is no `pull_request`.

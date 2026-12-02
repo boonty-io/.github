@@ -156,9 +156,9 @@ queue branch's ruleset, the workflow that produces it must:
 PR-shaped checks (title, PR policy, branch policy, docs impact, trailer
 checks) judge the PR, which GitHub already required green before the
 enqueue. A required one must still run on `merge_group` and succeed there
-without judging again, since a skipped job posts nothing. Not every one does
-today: ai-config's `pr-policy.yml` has no `merge_group` trigger, and
-`docs-impact.yml` is reusable, so each caller's triggers decide. A check of
+without judging again, since a skipped job posts nothing. ai-config's
+`pr-policy.yml` runs on `merge_group` (ai-config#1554). `docs-impact.yml` and
+`coauthor-check.yml` are reusable, so each caller's triggers decide. A check of
 the commit message (AI trailers) should be the exception. What lands is the
 queue commit's message, not the PR's commits, so on `merge_group` such a
 check has to judge that message to catch anything (see "The commit message
