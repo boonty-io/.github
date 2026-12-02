@@ -18,9 +18,11 @@
 # <docs-only>       optional, `true` only when scripts/lean-diff-ok.sh measured
 #                   merge-base..head as docs-only; anything else is false. Read
 #                   only for a lean receipt.
-# <bump-reproduces> optional, `true` only when scripts/bump-reproduces.sh exited
-#                   0 for the version the title names. Read only with no
-#                   writer's receipt, for a PR the exempt_bump rule matches.
+# <bump-reproduces> optional, `true` only when the bump job reproduced the PR:
+#                   scripts/bump-reproduces.sh exited 0 for the version the
+#                   title names (exempt_bump), or scripts/pin-bump-reproduces.sh
+#                   for the sha it names (exempt_pin_bump). Read only with no
+#                   writer's receipt, for a PR one of those rules matches.
 #
 # Prints two lines for $GITHUB_OUTPUT:
 #
@@ -106,6 +108,19 @@ RULES='
        and .cross_repo == false
        and (.head_ref == ("chore/bump-ai-config-v" + $v)
             or .head_ref == "chore/bump-ai-config-latest"));
+  # boonty-io/.github pin-bump PR (.github/workflows/pin-bump.yml), on the facts:
+  # the title names one full 40-hex sha, the branch is the stable
+  # chore/bump-boonty-github, the head is not a fork, and the repo is a
+  # consumer (ai-config is one; boonty-io/.github is not). The content is never
+  # trusted from the facts: the PR passes only when
+  # scripts/pin-bump-reproduces.sh reproduced it (<bump-reproduces> = true).
+  def pin_bump_sha:
+    (.title | capture("\\Achore\\(ci\\): bump boonty-io/\\.github to (?<s>[0-9a-f]{40})\\z").s);
+  def exempt_pin_bump:
+    pin_bump_sha as $s
+    | (.repo != "boonty-io/.github"
+       and .cross_repo == false
+       and .head_ref == "chore/bump-boonty-github");
 '
 
 out() { # out <state> <description>
@@ -128,6 +143,10 @@ body="$(jq -r --arg m "$MARKER" --rawfile w "$writers" '
   if [ "$bump_ok" = true ] && [ -n "$facts" ] && [ -s "$facts" ] &&
      jq -e "$RULES exempt_bump" "$facts" >/dev/null 2>&1; then
     out success "exempt: ai-config bump v$(jq -r "$RULES bump_version" "$facts") reproduced by boonty-ai sync"
+  fi
+  if [ "$bump_ok" = true ] && [ -n "$facts" ] && [ -s "$facts" ] &&
+     jq -e "$RULES exempt_pin_bump" "$facts" >/dev/null 2>&1; then
+    out success "exempt: boonty-io/.github pin bump to $(jq -r "$RULES pin_bump_sha" "$facts" | cut -c1-12) reproduced by pin-bump.sh"
   fi
   out pending "no gate receipt on this PR yet (boonty-ai gate publish)"
 }

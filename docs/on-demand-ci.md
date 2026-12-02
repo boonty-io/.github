@@ -355,6 +355,18 @@ carrying a commit the App did not make is left alone
 (`scripts/pin-bump-plan.sh`). A new consumer is added to the workflow's matrix
 and to `test/pin-bump-workflow.test.sh`.
 
+Such a PR needs no gate receipt: `gates-verify` passes it when the server
+reproduces it. Its `bump` job checks that the title names one full sha, the
+branch is exactly `chore/bump-boonty-github` and the head is not a fork, then
+runs `scripts/pin-bump-reproduces.sh`: on the merge base of the PR, with the
+base's pins unchanged since, `pin-bump.sh` to that sha must give the head's
+tree byte for byte (`scripts/gates-verify.sh` `exempt_pin_bump`). Any other
+change on the branch, a base that moved its own pins, or a sha off `main`
+leaves the PR to the four gates. `gates-verify` runs at the consumer's pinned
+commit, so a consumer's first bump PR after this rule landed on `main` still
+runs the old `gates-verify` and needs the gates by hand; every later one is
+exempt.
+
 The workflow mints a boonty-automation token scoped to one consumer, with the
 App key read in the `pin-bump` environment, restricted to `main`. The App must
 be installed on every consumer in the matrix. A consumer needs no Dependabot
