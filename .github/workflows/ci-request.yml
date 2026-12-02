@@ -50,6 +50,16 @@ on:
         required: false
         default: '/ci'
         type: string
+      ai-config-only-workflows:
+        description: >-
+          Opt-in. The subset of `workflows` to dispatch, instead of all of them, when the PR changes
+          only ai-config-owned content. It must include `ai-config-verify.yml`, and no workflow it
+          leaves out may match security, audit, secret, scan, codeql, gitleaks, dependency, trivy,
+          snyk, sast, osv or sonar (any case); otherwise every suite runs. Pair it with ci-hint.yml's `ai-config-only-contexts` and
+          `ai-config-only-sha`. Empty: every request dispatches every suite.
+        required: false
+        default: ''
+        type: string
     outputs:
       requested:
         description: '`true` when the event was a CI request and the suites were dispatched.'
@@ -57,6 +67,9 @@ on:
       pr:
         description: The pull request number the request was for.
         value: ${{ jobs.request.outputs.pr }}
+      ai-config-only-sha:
+        description: The PR head classified as ai-config-only, set only when the dispatch was narrowed for it. Pass it to ci-hint.yml.
+        value: ${{ jobs.request.outputs.ai_config_only_sha }}
 
 permissions: {}
 
@@ -72,6 +85,7 @@ jobs:
     outputs:
       go: ${{ steps.decide.outputs.go }}
       pr: ${{ steps.decide.outputs.pr }}
+      ai_config_only_sha: ${{ steps.dispatch.outputs.ai_config_only_sha }}
     steps:
       - name: Fail when this workflow cannot see its own commit
         if: job.workflow_sha == ''
@@ -87,6 +101,7 @@ jobs:
           sparse-checkout: |
             scripts/ci-request-decide.sh
             scripts/ci-request-already-ran.sh
+            scripts/ai-config-only.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -152,6 +167,29 @@ jobs:
             echo "base=$(jq -r .baseRefName pr.json)"
           } >> "$GITHUB_OUTPUT"
 
+      # An ai-config-only PR (docs/on-demand-ci.md, "ai-config-only pull requests")
+      # dispatches only `ai-config-only-workflows`. Only a full, unforced request is
+      # classified: `/ci force` and `/ci <workflows>` run what they ask for.
+      - name: Check out the pull request
+        if: steps.pr.outputs.head_sha != '' && inputs.ai-config-only-workflows != '' && steps.decide.outputs.workflows == '' && steps.decide.outputs.force != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify the change
+        id: aio
+        if: steps.pr.outputs.head_sha != '' && inputs.ai-config-only-workflows != '' && steps.decide.outputs.workflows == '' && steps.decide.outputs.force != 'true'
+        working-directory: repo
+        env:
+          BASE: ${{ steps.pr.outputs.base }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          "$GITHUB_WORKSPACE/scripts/ai-config-only.sh" "$BASE" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
+
       - name: Consume the label
         if: steps.decide.outputs.go == 'true' && steps.decide.outputs.source == 'label'
         env:
@@ -161,6 +199,7 @@ jobs:
         run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label "$LABEL"
 
       - name: Dispatch the suites
+        id: dispatch
         if: steps.decide.outputs.go == 'true' && steps.ready.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -172,8 +211,28 @@ jobs:
           OVERRIDE_WORKFLOWS: ${{ steps.decide.outputs.workflows }}
           FORCE: ${{ steps.decide.outputs.force }}
           COMMAND: ${{ inputs.command }}
+          ONLY: ${{ steps.aio.outputs.only }}
+          AI_CONFIG_ONLY_WORKFLOWS: ${{ inputs.ai-config-only-workflows }}
         run: |
           set -euo pipefail
+          narrowed=false
+          if [ "$ONLY" = "true" ]; then
+            why=""
+            [[ ",$AI_CONFIG_ONLY_WORKFLOWS," == *",ai-config-verify.yml,"* ]] || why="ai-config-only-workflows does not include ai-config-verify.yml"
+            IFS=',' read -r -a all <<< "$DEFAULT_WORKFLOWS"
+            for w in "${all[@]}"; do
+              [[ ",$AI_CONFIG_ONLY_WORKFLOWS," != *",$w,"* ]] || continue
+              if [[ "${w,,}" =~ (security|audit|secret|scan|codeql|gitleaks|dependency|trivy|snyk|sast|osv|sonar) ]]; then why="it would skip $w"; fi
+            done
+            if [ -n "$why" ]; then
+              echo "::warning title=ci-request::only ai-config-owned files changed, but $why: dispatching every suite"
+            else
+              # Checked against `workflows` below, like a `/ci <workflows>` override.
+              echo "::notice title=ci-request::only ai-config-owned files changed: dispatching ${AI_CONFIG_ONLY_WORKFLOWS} only"
+              OVERRIDE_WORKFLOWS="$AI_CONFIG_ONLY_WORKFLOWS"
+              narrowed=true
+            fi
+          fi
           list="${OVERRIDE_WORKFLOWS:-$DEFAULT_WORKFLOWS}"
           if [ -n "$OVERRIDE_WORKFLOWS" ]; then
             # An override may only name workflows the consumer listed.
@@ -222,3 +281,5 @@ jobs:
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file skipped.md
           fi
           echo "::notice title=ci-request::dispatched ${dispatched[*]:-nothing}, skipped ${#skipped[@]} on PR #$PR @ ${HEAD_SHA}"
+          # ci-hint.yml marks the left-out suites' contexts skipped only for this head.
+          if [ "$narrowed" = "true" ]; then echo "ai_config_only_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"; fi

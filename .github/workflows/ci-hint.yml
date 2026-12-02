@@ -26,8 +26,11 @@
 #                             "ready", a head that already ran), so there may
 #                             be no new run to point at. `/ci force` overwrites.
 #
-# A suite's own `ci-status` step replaces the line with the verdict. The hint
-# is always `pending`, so it can never satisfy a required check.
+# A suite's own `ci-status` step replaces the line with the verdict. Those
+# lines are always `pending`, so they never satisfy a required check. The one
+# exception is opt-in: `success` "Skipped: only ai-config-owned files changed"
+# on `ai-config-only-contexts`, only for the head ci-request.yml narrowed its
+# dispatch for (docs/on-demand-ci.md, "Opt-in: ai-config-only pull requests").
 name: ci-hint
 
 on:
@@ -47,12 +50,39 @@ on:
         required: false
         default: '/ci'
         type: string
+      ai-config-only-contexts:
+        description: >-
+          Opt-in, paired with ci-request.yml's `ai-config-only-workflows`. The contexts of the suites
+          that input leaves out: when ci-request narrowed the dispatch for the PR's current head
+          (`ai-config-only-sha`), they are set to `success` "Skipped: ...", so the required checks do
+          not stay pending. An allowlist: every entry must be `ci/<kind>` with kind one of unit,
+          integration, e2e, build, legacy, preview, tests, checks, and none may match the denylist
+          (security, audit, secret, scan, codeql, gitleaks, dependency, trivy, snyk, sast, osv, sonar,
+          verify, ai-config; any case). One entry outside voids the whole list. Never list the
+          context ai-config-verify reports. Empty: never.
+        required: false
+        default: ''
+        type: string
+      ai-config-only-sha:
+        description: >-
+          ci-request.yml's `ai-config-only-sha` output (`needs: request`): the head it classified as
+          ai-config-only and narrowed the dispatch for, else empty. Classified once, in ci-request.
+        required: false
+        default: ''
+        type: string
 
 permissions: {}
 
 jobs:
   hint:
     name: hint
+    # Requests on one PR run one after the other, so a slower run cannot post its
+    # "Skipped" success after a later `/ci force` or label run reset it. GitHub keeps
+    # one pending run per group: a newer request replaces a queued one, never a
+    # running one. The re-read before each success POST covers the rest.
+    concurrency:
+      group: ci-hint-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}-${{ (github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'ready_for_review' && github.event.pull_request.draft) && 'hint' || 'request' }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -88,21 +118,25 @@ jobs:
           scripts/ci-request-decide.sh "$GITHUB_EVENT_PATH" | tee -a "$GITHUB_OUTPUT"
 
       # `/ci tests.yml` dispatches a subset, and which context each suite
-      # reports is not known here, so a partial request posts nothing rather
-      # than mark contexts "running" that no suite will answer.
+      # reports is not known here, so a partial request posts no "running" line
+      # rather than mark contexts that no suite will answer. It does withdraw an
+      # earlier ai-config-only skip (below).
       - name: Post the pending lines
-        if: (steps.decide.outputs.go == 'true' && steps.decide.outputs.workflows == '') || steps.decide.outputs.hint == 'true'
+        if: steps.decide.outputs.go == 'true' || steps.decide.outputs.hint == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GO: ${{ steps.decide.outputs.go }}
           SOURCE: ${{ steps.decide.outputs.source }}
           FORCE: ${{ steps.decide.outputs.force }}
+          WORKFLOWS: ${{ steps.decide.outputs.workflows }}
           PR: ${{ steps.decide.outputs.pr }}
           STARTED: ${{ steps.decide.outputs.started }}
           CONTEXTS: ${{ inputs.contexts }}
           LABEL: ${{ inputs.label }}
           COMMAND: ${{ inputs.command }}
           DOCS: https://github.com/boonty-io/.github/blob/main/docs/on-demand-ci.md
+          ONLY_SHA: ${{ inputs.ai-config-only-sha }}
+          AI_CONFIG_ONLY_CONTEXTS: ${{ inputs.ai-config-only-contexts }}
         run: |
           set -euo pipefail
           gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid,headRefName,isCrossRepository,isDraft > pr.json
@@ -129,6 +163,38 @@ jobs:
             url="$DOCS"
           fi
 
+          # ai-config-only (docs/on-demand-ci.md): confirmed only when ci-request narrowed the
+          # dispatch for the head this step just read, on a full, unforced request.
+          skip_desc="Skipped: only ai-config-owned files changed"
+          aoc=",${AI_CONFIG_ONLY_CONTEXTS//[[:space:]]/},"
+          confirmed=false
+          if [ "$GO" = "true" ] && [ -z "$WORKFLOWS" ] && [ "$FORCE" != "true" ] && [ "$aoc" != ",," ] \
+            && [ -n "$ONLY_SHA" ] && [ "$ONLY_SHA" = "$sha" ]; then
+            confirmed=true
+            IFS=',' read -r -a skippable <<< "${aoc:1:${#aoc}-2}"
+            for k in "${skippable[@]}"; do
+              # Allowlist first; the denylist is a second layer for a future allowlist entry.
+              if ! [[ "$k" =~ ^ci/(unit|integration|e2e|build|legacy|preview|tests|checks)$ ]] \
+                || [[ "${k,,}" =~ (security|audit|secret|scan|codeql|gitleaks|dependency|trivy|snyk|sast|osv|sonar|verify|ai-config) ]]; then
+                echo "::warning title=ci-hint::ai-config-only-contexts lists '$k', not a skippable kind (ci/unit, ci/integration, ci/e2e, ci/build, ci/legacy, ci/preview, ci/tests, ci/checks): no context is skipped"
+                confirmed=false
+              fi
+            done
+          fi
+          # Just before a success POST: the head and this context's latest status must be
+          # what this run read at the start. A run that reset the line meanwhile wins.
+          unchanged() {
+            [ "$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)" = "$sha" ] || return 1
+            gh api "repos/$GITHUB_REPOSITORY/commits/$sha/statuses" --paginate \
+              --jq '.[] | [.context, .created_at, (.description // "")] | @tsv' > statuses-now.tsv
+            [ "$(awk -F'\t' -v c="$c" '$1 == c { print; exit }' statuses-now.tsv)" = "$row" ]
+          }
+          post() {
+            gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$sha" \
+              -f state="$1" -f context="$c" -f target_url="$3" -f description="$2" >/dev/null
+            echo "posted $c: $1 $2"
+          }
+
           IFS=',' read -r -a contexts <<< "$CONTEXTS"
           for c in "${contexts[@]}"; do
             c="$(printf '%s' "$c" | tr -d '[:space:]')"
@@ -136,8 +202,25 @@ jobs:
             row="$(latest "$c")"
             created="$(printf '%s' "$row" | cut -f2)"
             desc="$(printf '%s' "$row" | cut -f3)"
+            listed=false; [[ "$aoc" != *",$c,"* ]] || listed=true
+            if [ "$desc" = "$skip_desc" ]; then
+              # An earlier ai-config-only skip on this head (a new push is a new sha, with
+              # no statuses). It stays only while confirmed; a label, `/ci`, `/ci force` or
+              # `/ci <workflows>` that runs the suites withdraws it, so a success never
+              # outlives the decision. "ready" dispatches nothing on a head that already ran.
+              { [ "$confirmed" = true ] && [ "$listed" = true ]; } && continue
+              [ "$GO" = "true" ] && [ "$SOURCE" != "ready" ] || continue
+              if [ -n "$WORKFLOWS" ]; then post pending "Not run yet: add the $LABEL label or comment $COMMAND" "$DOCS"
+              else post pending "$state_desc" "$url"; fi
+              continue
+            fi
+            if [ "$confirmed" = true ] && [ "$listed" = true ]; then
+              [ "$(scripts/ci-hint-should-post.sh "$GO" "$SOURCE" "$STARTED" "$created" "$desc" "$FORCE")" = yes ] || continue
+              unchanged || { echo "not posting $c: the head or its status changed since this run read them"; continue; }
+              post success "$skip_desc" "$DOCS#opt-in-ai-config-only-pull-requests"
+              continue
+            fi
+            [ -z "$WORKFLOWS" ] || continue
             [ "$(scripts/ci-hint-should-post.sh "$GO" "$SOURCE" "$STARTED" "$created" "$desc" "$FORCE")" = yes ] || continue
-            gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$sha" \
-              -f state=pending -f context="$c" -f target_url="$url" -f description="$state_desc" >/dev/null
-            echo "posted $c: $state_desc"
+            post pending "$state_desc" "$url"
           done
