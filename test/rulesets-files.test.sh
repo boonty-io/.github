@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Static checks on rulesets/repos/*.json and their `gates/verified` checks.
+#  - every required `gates/verified` is pinned to integration 15368 (GitHub
+#    Actions, which posts it): unpinned, any status of that name satisfies it.
+#  - release exemption: in a repository whose staging or develop ruleset
+#    requires `gates/verified`, no ruleset naming refs/heads/main requires it,
+#    so a delivery PR (staging→main, develop→main) is not blocked. A
+#    ~DEFAULT_BRANCH include is not checked.
+#  - api-pos staging requires it.
+# Run: test/rulesets-files.test.sh
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
+fail=0
+ok() { echo "✓ $1"; }
+ko() { fail=$((fail+1)); echo "✗ $1"; }
+
+# The required contexts of the rulesets including <ref>, one per line, as `context integration_id`.
+checks() { # checks <file> <ref>
+  jq -r --arg ref "$2" '.[] | select(.conditions.ref_name.include | index($ref))
+    | .rules[] | select(.type == "required_status_checks")
+    | .parameters.required_status_checks[] | "\(.context) \(.integration_id)"' "$1"
+}
+
+files=(rulesets/repos/*.json)
+[ "${#files[@]}" -gt 1 ] || { echo "✗ no rulesets/repos files"; exit 1; }
+
+bad="$(jq -r '.[] | .name as $n | .rules[] | select(.type == "required_status_checks")
+  | .parameters.required_status_checks[] | select(.context == "gates/verified" and .integration_id != 15368)
+  | "\(input_filename) \($n)"' "${files[@]}")"
+if [ -z "$bad" ]; then ok "every gates/verified is pinned to integration 15368"; else ko "gates/verified not pinned to 15368: $bad"; fi
+
+for f in "${files[@]}"; do
+  if checks "$f" refs/heads/staging | grep -q '^gates/verified ' || checks "$f" refs/heads/develop | grep -q '^gates/verified '; then
+    if checks "$f" refs/heads/main | grep -q '^gates/verified '; then ko "$f: main requires gates/verified next to an integration branch: delivery PRs would block"
+    else ok "$f: gates/verified on the integration branch, not on main"; fi
+  fi
+done
+
+if checks rulesets/repos/api-pos.json refs/heads/staging | grep -qx 'gates/verified 15368'; then ok "api-pos staging requires gates/verified"
+else ko "api-pos staging does not require gates/verified"; fi
+
+echo; [ "$fail" -eq 0 ] && echo "all passed" || echo "$fail failed"
+[ "$fail" -eq 0 ]
