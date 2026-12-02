@@ -85,6 +85,11 @@ H7="$(branch nochange "$BASE0" "s/x^//")"
 run "$H7" "$NEW"
 if [ "$rc" != 0 ]; then ok "an empty head does not reproduce"; else ko "empty head reproduced"; fi
 
+# 7b. an empty head claimed for a sha pin-bump.sh refuses (off main) does not:
+# pin-bump.sh leaves the tree unchanged, so only its refusal stops a match
+run "$H7" "$SIDE"
+if [ "$rc" != 0 ] && grep -q 'refused' <<<"$out"; then ok "an empty head claimed for a sha off main does not reproduce"; else ko "empty head, off-main claim: rc=$rc $out"; fi
+
 # 8. the base moving on after the bump keeps it reproducible (merge base)
 g "$c" checkout -q staging; echo 'console.log(3)' > "$c/src/app.js"; g "$c" commit -q -am later
 run "$H" "$NEW"
