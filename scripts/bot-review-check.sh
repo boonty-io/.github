@@ -41,7 +41,7 @@ pr_json="$(gh api graphql -f query="$query" -f o="${repo%/*}" -f r="${repo#*/}" 
 facts="$(jq -er '.data.repository.pullRequest
   | [.headRefOid, (.timelineItems.nodes[-1].createdAt // .createdAt),
      .reviewThreads.totalCount, ([.reviewThreads.nodes[] | select(.isResolved | not)] | length),
-     (.reviewThreads.nodes | length)] | @tsv' <<< "$pr_json")" || err "could not read #$pr."
+     (.reviewThreads.nodes | length)] | @tsv' <<< "$pr_json")" || err "could not parse the answer for #$pr."
 IFS=$'\t' read -r head ready_at total open seen <<< "$facts"
 [[ "$head" =~ ^[0-9a-f]{40}$ ]] || err "could not read the head of #$pr."
 [ "$total" = "$seen" ] || err "could not read every review thread of #$pr ($seen of $total)."
@@ -51,7 +51,7 @@ runs="$(gh api "repos/$repo/commits/$head/check-runs?check_name=Graphify&per_pag
   || err "could not read the Graphify check runs on $head."
 read -r n_runs n_pending < <(jq -er '[.check_runs[] | select(.app.slug == "graphify-labs")]
   | "\(length) \([.[] | select(.status != "completed")] | length)"' <<< "$runs") \
-  || err "could not read the Graphify check runs on $head."
+  || err "could not parse the Graphify check runs on $head."
 
 bad=0
 if [ "$open" -gt 0 ]; then

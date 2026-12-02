@@ -80,8 +80,8 @@ case_ "a same-named run from another app is ignored" 1 "no Graphify review yet" 
 case_ "more than 100 threads fails" 1 "could not read every review thread" \
   STUB_READY="$(ready 2026-12-02T14:40:00Z)" STUB_RUNS="$(run completed)" STUB_THREADS_TOTAL=101
 # Reads that fail never pass.
-case_ "GraphQL read fails" 1 "could not read" STUB_GQL_FAIL=1
-case_ "check-run read fails" 1 "could not read" \
+case_ "GraphQL read fails" 1 "could not read #1770" STUB_GQL_FAIL=1
+case_ "check-run read fails" 1 "could not read the Graphify check runs" \
   STUB_READY="$(ready 2026-12-02T14:40:00Z)" STUB_RUNS_FAIL=1
 # Bad input.
 n=$((n + 1))
