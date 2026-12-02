@@ -110,7 +110,7 @@ SHA = "0123456789abcdef0123456789abcdef01234567"
 
 def sha_pinned():
     """GOOD as a caller pinned by commit: every boonty-io/.github reference at
-    `@<sha> # main` (the form Dependabot keeps), no `shared_ref` input."""
+    `@<sha> # main` (the form pin-bump.yml writes), no `shared_ref` input."""
     files = {}
     for name, body in good().items():
         body = body.replace("    with:\n      shared_ref: main\n", "").replace("      shared_ref: main\n", "")
@@ -296,7 +296,7 @@ class Guard(unittest.TestCase):
         files = sha_pinned()
         old = f"ci-status@{SHA} # main"
         assert old in files["tests.yml"], "mutation did not apply"
-        files["tests.yml"] = files["tests.yml"].replace(old, f"ci-status@{SHA}  # pinned by Dependabot", 1)
+        files["tests.yml"] = files["tests.yml"].replace(old, f"ci-status@{SHA}  # pinned by hand", 1)
         code, out = run(files)
         self.assertEqual(code, 0, out)
 

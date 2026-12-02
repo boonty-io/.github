@@ -342,24 +342,23 @@ branch (`test/shared-workflows-own-commit.test.sh`). They take no
 with an unknown input. To test a branch of this repository from a consumer,
 point the `uses:` lines at that branch: the scripts follow the `uses:` ref.
 
-Dependabot keeps the pins current. `boonty-io/.github` has no tags, so
-Dependabot moves the pin to the latest commit on `main`. Its configuration is
-read from the consumer's default branch, so the entry lands there. Add the
-group to the consumer's existing `github-actions` entry rather than a second
-one, and set `target-branch` to the branch the consumer integrates on:
+This repository moves the pins. `pin-bump.yml` runs once a day (and by
+hand, `workflow_dispatch`, for a fix that should not wait). For each consumer
+in its matrix it opens or updates one PR, from the stable branch
+`chore/bump-boonty-github`, titled
+`chore(ci): bump boonty-io/.github to <sha>`, that moves every pin in
+`.github/workflows/` and `.github/actions/` to the head of `main`
+(`scripts/pin-bump.sh`). Only the pin lines change, only forward, and only to
+a commit on `main`. A consumer already current gets nothing; one whose pins
+name more than one sha is refused and reported, never fixed. A stable branch
+carrying a commit the App did not make is left alone
+(`scripts/pin-bump-plan.sh`). A new consumer is added to the workflow's matrix
+and to `test/pin-bump-workflow.test.sh`.
 
-```yaml
-  - package-ecosystem: 'github-actions'
-    directories: ['/', '/.github/actions/*']
-    target-branch: 'staging'          # the integration branch
-    schedule: { interval: 'weekly' }
-    groups:
-      boonty-io-github:
-        patterns: ['boonty-io/.github*']
-```
-
-One grouped PR moves every reference together, so the guard's one-ref rule
-holds on the bump PR too.
+The workflow mints a boonty-automation token scoped to one consumer, with the
+App key read in the `pin-bump` environment, restricted to `main`. The App must
+be installed on every consumer in the matrix. A consumer needs no Dependabot
+group for these pins; a `boonty-io-github` group it still carries can go.
 
 ## Runner routing (static tier)
 
