@@ -2,7 +2,7 @@
 
 A commit's author and committer are the human who made it. AI help is recorded as an `Assisted-by: Claude Code` trailer, never as an AI `Co-Authored-By` (ai-config `shared/40-conventional-commits.md`). Since [boonty-io/ai-config#1749](https://github.com/boonty-io/ai-config/pull/1749) (merged 2026-11-27), Claude Code sessions in a consumer synced from a release that includes it write that trailer and refuse an AI `Co-Authored-By` when they commit. This check covers every other commit: it fails a pull request when any commit in its range carries an AI `Co-Authored-By` trailer.
 
-A repository makes it a required context in its `rulesets/repos/<repo>.json`. On a merge-queue branch the caller must also run on `merge_group`, or the queue waits on a context that never reports; the template does.
+A repository makes it a required context in its `rulesets/repos/<repo>.json`. On a merge-queue branch the caller must also run on `merge_group`, or the queue waits on a context that never reports; the template does. Today it is required on `staging` in webapp-admin, webapp-business and api-webapp, and on no `main` (`test/rulesets-files.test.sh` refuses it there).
 
 ## Wiring
 
