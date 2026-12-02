@@ -1,0 +1,80 @@
+# bot-review-check — fail a merge-queue entry whose pull request still owes an
+# answer to a bot review: an unresolved review thread, a Graphify review still
+# running on its head, or no Graphify review yet within 10 minutes of the PR
+# becoming ready (scripts/bot-review-check.sh says each case and why).
+#
+# Reusable (`workflow_call`). A consumer calls it from a short
+# `.github/workflows/bot-review-check.yml` (templates/bot-review-check.yml) on
+# `merge_group` checks_requested, and on `pull_request` so the context also
+# reports on the PR. It judges only on `merge_group`: on `pull_request` it
+# passes with a notice, because a PR-time run would read the threads before
+# the bot has posted them, and nothing re-runs it when they are resolved.
+# The rule it backs is ai-config shared/43, "Bot review threads before
+# merge". The ruleset's required_review_thread_resolution does not cover it:
+# the queue judges that when the PR enters, and ai-config#1770 landed with
+# three Graphify threads posted while it sat in the queue.
+#
+# Trust. The token reads only (pull-requests, checks, contents for the
+# script); no secret is passed. The script comes from this workflow's own
+# commit of boonty-io/.github, never from the caller's checkout. Values reach
+# the scripts through `env:`, never through `${{ }}` in a `run:`.
+name: bot-review-check
+
+on:
+  workflow_call:
+    inputs:
+      runs_on:
+        description: Runner label (a JSON string or array), e.g. '"ubuntu-latest"' or '["self-hosted","deskmini"]'.
+        required: false
+        default: '"ubuntu-latest"'
+        type: string
+
+permissions: {}
+
+jobs:
+  check:
+    name: bot-review-check
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    steps:
+      - name: Pass on a pull request event
+        if: github.event_name != 'merge_group'
+        run: echo "::notice title=bot-review-check::judged on the merge-queue entry, not on the pull request"
+
+      - name: Fail when this workflow cannot see its own commit
+        if: github.event_name == 'merge_group' && job.workflow_sha == ''
+        run: |
+          echo "::error::job.workflow_sha is empty, so this workflow cannot check out its own commit of boonty-io/.github"
+          exit 1
+
+      - name: Check out the scripts
+        if: github.event_name == 'merge_group'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: boonty-io/.github
+          ref: ${{ job.workflow_sha }}
+          path: shared
+          sparse-checkout: |
+            scripts/merge-group-target.sh
+            scripts/bot-review-check.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Judge the queued pull request
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+        run: |
+          set -euo pipefail
+          if ! out="$(shared/scripts/merge-group-target.sh "$HEAD_REF" "$BASE_REF")"; then
+            echo "::error title=bot-review-check::'$HEAD_REF' names no queued pull request on '$BASE_REF'"
+            exit 1
+          fi
+          pr="$(printf '%s\n' "$out" | sed -n 's/^pr=//p')"
+          bash shared/scripts/bot-review-check.sh "$GITHUB_REPOSITORY" "$pr"
