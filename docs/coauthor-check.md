@@ -21,7 +21,7 @@ A base without the matcher, meaning a consumer on an ai-config release older tha
 
 ## What it does not cover
 
-- **The squash message, on a branch without a merge queue.** A `pull_request` run scans only the PR's commit messages. A squash merge builds the landed message from the repository's squash settings, which can include the PR title and body, so a trailer typed into the PR body is not seen there. On a merge-queue branch, the `merge_group` run scans the commit the queue built, so the squash message is checked before it lands.
+- **The squash message, on a branch without a merge queue.** A `pull_request` run scans only the PR's commit messages. A squash merge builds the landed message from the repository's squash settings, which can include the PR title and body, so a trailer typed into the PR body is not seen there. On a merge-queue branch, the `merge_group` run scans the commits the queue built: with a `SQUASH` queue that is the one squash commit, whose message is the one that lands; with a `MERGE` queue it is the merge commit plus the PR's own commits.
 - **Fork PRs.** The caller checks out `head.sha` from its own repository, so a PR from a fork is untested and can fail at checkout.
 
 ## Why it can be trusted

@@ -16,9 +16,10 @@
 # consumer's synced `.claude/hooks/check-commit-msg-coauthor.sh` (ai-config's
 # matcher) as it is on the BASE commit, over every commit message in
 # base..head. On `pull_request` that is the PR's base and head. On
-# `merge_group` it is the queue entry's base and head, so the range is the
-# commit the queue built, whose message on a squash queue comes from the PR
-# title and body. A base without the matcher is skipped with a notice.
+# `merge_group` it is the queue entry's base and head, so the range is what
+# the queue built: one squash commit on a SQUASH queue (its message is the one
+# that lands), or the merge commit and the PR's commits on a MERGE queue. A
+# base without the matcher is skipped with a notice.
 #
 # Trust. `pull_request`, so a fork PR gets a read-only token and no secrets.
 # The caller's checkout is history only: nothing from it is executed except
