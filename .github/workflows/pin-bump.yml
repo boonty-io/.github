@@ -1,0 +1,188 @@
+# Keeps every consumer's pins on this repository current. Consumers call the
+# shared workflows and actions here as
+#   uses: boonty-io/.github/<path>@<sha> # main
+# with one sha per repository (on-demand-guard's one-ref rule). Dependabot does
+# not move these pins: they are untagged shas of main. This workflow does.
+#
+# Once a day, and by hand (workflow_dispatch, for a fix that should not wait),
+# each consumer below gets ONE stable branch, chore/bump-boonty-github, that
+# moves every pin to the current head of main (scripts/pin-bump.sh: only the
+# pin lines change, only forward, only to a commit on main). The branch is
+# updated in place: an open PR is force-pushed with a lease and its title and
+# body rewritten. A branch carrying a commit the App did not make is left alone
+# and reported (scripts/pin-bump-plan.sh). A consumer already current is
+# skipped; one whose pins diverge is refused and reported, never fixed.
+#
+# Auth: a boonty-automation installation token, minted per matrix job and
+# scoped to that one consumer (contents, pull-requests, workflows write). The
+# App key is read in the `pin-bump` environment, restricted to main
+# (rulesets/environments/.github.json), so only main's copy of this file runs
+# with it; a dispatch from another branch fails at the mint step. The App must
+# be installed on every consumer below; a consumer it is not installed on fails
+# at the mint step, before anything is pushed.
+name: pin-bump
+
+on:
+  # 05:17 UTC: after the working day's merges, before the Paris morning.
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Bump and commit in the runner only: no push, no PR.'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One run at a time: two runs must not race on a consumer's stable branch.
+concurrency:
+  group: pin-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump ${{ matrix.consumer }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pin-bump
+    strategy:
+      fail-fast: false
+      # Every repository that pins boonty-io/.github, with the branch its PRs
+      # target. test/pin-bump-workflow.test.sh holds the same list.
+      matrix:
+        include:
+          - { consumer: ai-config, base: main }
+          - { consumer: api-core, base: staging }
+          - { consumer: api-pos, base: staging }
+          - { consumer: api-webapp, base: staging }
+          - { consumer: webapp-admin, base: staging }
+          - { consumer: webapp-business, base: staging }
+          - { consumer: webapp-core, base: staging }
+          - { consumer: docs, base: staging }
+          - { consumer: boonty-frontend, base: staging }
+          - { consumer: boonty-admin, base: staging }
+          - { consumer: boonty-business, base: staging }
+          - { consumer: boonty-pos, base: staging }
+          - { consumer: pos-app-android, base: develop }
+          - { consumer: boonty-spend, base: main }
+          - { consumer: crm, base: main }
+          - { consumer: pos-android-e2e_autotests, base: main }
+    env:
+      OWNER: boonty-io
+      CONSUMER: ${{ matrix.consumer }}
+      BASE_BRANCH: ${{ matrix.base }}
+      BRANCH_NAME: chore/bump-boonty-github
+      DRY_RUN: ${{ inputs.dry_run || false }}
+      # Consumers' husky hooks are not this bot's to run.
+      HUSKY: '0'
+    steps:
+      # This repository at the run's own commit, with main's history: the
+      # scripts come from here and the target is the head of origin/main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: shared
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Mint the App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          owner: boonty-io
+          repositories: ${{ matrix.consumer }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+
+      - name: Bump the pins
+        id: bump
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          NEW_SHA="$(git -C shared rev-parse origin/main)"
+
+          # The commits carry the App's bot user, which pin-bump-plan.sh reads
+          # as "made by the App" on the next run.
+          ID="$(gh api "users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+          case "$ID" in '' | *[!0-9]*) echo "::error::cannot resolve the id of ${APP_SLUG}[bot] (got '$ID')"; exit 1 ;; esac
+          BOT_EMAIL="${ID}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git config --global user.name "${APP_SLUG}[bot]"
+          git config --global user.email "$BOT_EMAIL"
+
+          git clone --quiet --branch "$BASE_BRANCH" \
+            "https://x-access-token:${GH_TOKEN}@github.com/${OWNER}/${CONSUMER}.git" consumer
+          cd consumer
+
+          rc=0; out="$(../shared/scripts/pin-bump.sh . "$NEW_SHA" ../shared 2>&1)" || rc=$?
+          echo "$out"
+          case "$rc" in
+            0) ;;
+            3) echo "::notice::${CONSUMER}: already at ${NEW_SHA}"; echo "outcome=current" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            *) echo "::error::${CONSUMER}: not bumped: ${out}"; echo "outcome=refused" >> "$GITHUB_OUTPUT"; exit 1 ;;
+          esac
+          OLD_SHA="$(sed -nE 's/^pin-bump.sh: ([0-9a-f]{40}) -> .*/\1/p' <<<"$out")"
+          TITLE="chore(ci): bump boonty-io/.github to ${NEW_SHA}"
+          git checkout -q -B "$BRANCH_NAME"
+          git commit -q -am "$TITLE"
+
+          # Facts for pin-bump-plan.sh, read before any push.
+          REMOTE_SHA=""; FOREIGN=0; SAME_TREE=false
+          if git ls-remote --exit-code --heads origin "$BRANCH_NAME" >/dev/null; then
+            git fetch --quiet origin "+refs/heads/${BRANCH_NAME}:refs/remotes/origin/${BRANCH_NAME}"
+            REMOTE_SHA="$(git rev-parse "origin/${BRANCH_NAME}")"
+            # Read first, count second: a failing git log fails the job.
+            WHO="$(git log --format='%ae %ce' "origin/${BASE_BRANCH}..${REMOTE_SHA}")"
+            FOREIGN="$(awk -v b="$BOT_EMAIL" 'NF && !($1 == b && ($2 == b || $2 == "noreply@github.com"))' <<<"$WHO" | wc -l | tr -d ' ')"
+            if [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "${REMOTE_SHA}^{tree}")" ] \
+              && [ "$(git rev-parse 'HEAD^')" = "$(git rev-parse "${REMOTE_SHA}^")" ]; then SAME_TREE=true; fi
+          else
+            [ $? = 2 ] || { echo "::error::${CONSUMER}: cannot read whether ${BRANCH_NAME} exists"; exit 1; }
+          fi
+          OPEN_PR="$(gh api "repos/${OWNER}/${CONSUMER}/pulls?head=${OWNER}:${BRANCH_NAME}&state=open" | jq -c '.[0].number // null')"
+          FACTS="$(jq -nc --argjson e "$([ -n "$REMOTE_SHA" ] && echo true || echo false)" --argjson f "$FOREIGN" \
+            --argjson p "$OPEN_PR" --argjson s "$SAME_TREE" \
+            '{branch_exists: $e, foreign_commits: $f, open_pr: $p, same_tree: $s}')"
+          PLAN="$(../shared/scripts/pin-bump-plan.sh <<<"$FACTS")"
+          echo "Facts: $FACTS"; echo "Plan:  $PLAN"
+          ACTION="$(jq -r .action <<<"$PLAN")"
+          case "$ACTION" in
+            leave) echo "::warning::${CONSUMER}: $(jq -r .reason <<<"$PLAN")"; echo "outcome=left-human" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            unchanged) echo "outcome=unchanged" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+
+          BODY="$(cat <<EOF
+          Automated pin bump by [pin-bump](${RUN_URL}): every \`uses: boonty-io/.github/...\` pin moves from \`${OLD_SHA}\` to \`${NEW_SHA}\`, the head of boonty-io/.github main ([changes](https://github.com/boonty-io/.github/compare/${OLD_SHA}...${NEW_SHA})). Only the pin lines change.
+
+          ## Mutation checks
+
+          n/a: automated pin bump.
+
+          ## Plan artifact
+
+          not published: automated pin bump, no plan.
+          EOF
+          )"
+
+          if [ "$DRY_RUN" = true ]; then
+            git --no-pager show --stat HEAD
+            echo "DRY RUN: would ${ACTION} ${BRANCH_NAME} (lease '${REMOTE_SHA:-absent}') and PR '${TITLE}'"
+            echo "outcome=dry-run" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # The lease is the sha the facts were read at; empty means "must not exist".
+          git push --quiet --force-with-lease="refs/heads/${BRANCH_NAME}:${REMOTE_SHA}" origin "HEAD:refs/heads/${BRANCH_NAME}"
+          if [ "$OPEN_PR" != null ]; then
+            gh api --method PATCH "repos/${OWNER}/${CONSUMER}/pulls/${OPEN_PR}" -f title="$TITLE" -f body="$BODY" >/dev/null
+          else
+            gh api --method POST "repos/${OWNER}/${CONSUMER}/pulls" -f title="$TITLE" -f body="$BODY" \
+              -f head="$BRANCH_NAME" -f base="$BASE_BRANCH" --jq .html_url
+          fi
+          echo "outcome=${ACTION}d" >> "$GITHUB_OUTPUT"

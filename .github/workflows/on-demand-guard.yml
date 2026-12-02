@@ -6,7 +6,7 @@
 #   on-demand-guard:
 #     uses: boonty-io/.github/.github/workflows/on-demand-guard.yml@<sha> # main
 #
-# Pin the same commit on every boonty-io/.github reference; Dependabot moves them together.
+# Pin the same commit on every boonty-io/.github reference; pin-bump.yml moves them together.
 #
 # It fails when a suite is back on `pull_request`, lost a dispatch input or
 # `merge_group`, skips the request verification or the commit status, or when

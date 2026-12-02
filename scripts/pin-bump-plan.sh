@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# pin-bump-plan.sh: what pin-bump.yml does with a consumer's stable bump branch
+# (chore/bump-boonty-github), ported from ai-config's bump-branch-plan.sh
+# without the legacy-PR handling (this workflow never had per-version branches).
+#
+# Facts as JSON on stdin:
+#   branch_exists    the stable branch is on the consumer
+#   foreign_commits  commits on base..branch not made by the App: author not
+#                    the App, or committer neither the App nor GitHub (a
+#                    rebase from the GitHub UI keeps the author and commits as
+#                    GitHub, so it is the App's; a human's amend is not)
+#   open_pr          the open PR whose head is the stable branch, or null
+#   same_tree        the new commit has the branch head's tree and parent
+# Prints {action, reason}: create | update | unchanged | leave.
+# Exit 1 on facts it cannot read. Tested by test/pin-bump.test.sh.
+set -uo pipefail
+facts="$(cat)"
+jq -e '(.branch_exists|type=="boolean") and (.same_tree|type=="boolean")
+  and (.foreign_commits|type=="number" and .>=0 and .==floor)
+  and (.open_pr==null or (.open_pr|type=="number"))' >/dev/null 2>&1 <<<"$facts" \
+  || { echo "pin-bump-plan.sh: the facts are not valid: $facts" >&2; exit 1; }
+jq -c 'if .foreign_commits > 0 then {action:"leave", reason:"the stable branch carries \(.foreign_commits) commit(s) not made by the App: left untouched"}
+  elif .branch_exists | not then {action:"create", reason:"no stable branch yet: push it and open the PR"}
+  elif .same_tree and .open_pr != null then {action:"unchanged", reason:"PR #\(.open_pr) already holds this bump"}
+  else {action:"update", reason:"force-push the bump onto the stable branch"} end' <<<"$facts"
