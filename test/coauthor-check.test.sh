@@ -77,5 +77,17 @@ expect "unreadable range fails" "$d" "$b" "0000000000000000000000000000000000000
 # 6. missing inputs fail
 expect "missing BASE_SHA fails" "$d" "" "$b" 1 "BASE_SHA"
 
+# 8. the reusable workflow reads its range from a merge_group event as well as a
+#    pull_request one: a required check on a merge-queue branch must run on the
+#    queue's own commit, where github.event.pull_request is absent
+wf="$here/../.github/workflows/coauthor-check.yml"
+static() { # static <name> <fixed string that must appear in the workflow>
+  n=$((n + 1))
+  if grep -qF -- "$2" "$wf"; then echo "✓ $1"; else echo "✗ $1: '$2' not in coauthor-check.yml"; fail=$((fail + 1)); fi
+}
+static "BASE_SHA falls back to merge_group.base_sha" 'BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}'
+static "HEAD_SHA falls back to merge_group.head_sha" 'HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}'
+static "history checkout falls back to merge_group.head_sha" 'ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}'
+
 echo "$((n - fail))/$n passed"
 [ "$fail" -eq 0 ]

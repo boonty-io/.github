@@ -2,11 +2,11 @@
 
 A commit's author and committer are the human who made it. AI help is recorded as an `Assisted-by: Claude Code` trailer, never as an AI `Co-Authored-By` (ai-config `shared/40-conventional-commits.md`). Once [boonty-io/ai-config#1749](https://github.com/boonty-io/ai-config/pull/1749) ships, Claude Code sessions in a synced consumer write that trailer and refuse an AI `Co-Authored-By` when they commit. This check covers every other commit: it fails a pull request when any commit in its range carries an AI `Co-Authored-By` trailer.
 
-It is not a required context yet. Making it one is a change to `rulesets/`, in its own PR.
+A repository makes it a required context in its `rulesets/repos/<repo>.json`. On a merge-queue branch the caller must also run on `merge_group`, or the queue waits on a context that never reports; the template does.
 
 ## Wiring
 
-Copy [`templates/coauthor-check.yml`](../templates/coauthor-check.yml) into the repo's `.github/workflows/` and pin the `uses:` commit. It runs on `pull_request` `opened`, `synchronize` and `reopened`.
+Copy [`templates/coauthor-check.yml`](../templates/coauthor-check.yml) into the repo's `.github/workflows/` and pin the `uses:` commit. It runs on `pull_request` `opened`, `synchronize` and `reopened`, and on `merge_group` `checks_requested`.
 
 `runs_on` picks the runner. It is a JSON string or array and defaults to `"ubuntu-latest"`. Pass `'["self-hosted","deskmini"]'` to run on the minis.
 
@@ -21,7 +21,7 @@ A base without the matcher, meaning a consumer on an ai-config release older tha
 
 ## What it does not cover
 
-- **The squash message.** Only the PR's commit messages are scanned. A squash merge builds the landed message from the repository's squash settings, which can include the PR title and body, so a trailer typed into the PR body is not seen here.
+- **The squash message, on a branch without a merge queue.** A `pull_request` run scans only the PR's commit messages. A squash merge builds the landed message from the repository's squash settings, which can include the PR title and body, so a trailer typed into the PR body is not seen there. On a merge-queue branch, the `merge_group` run scans the commit the queue built, so the squash message is checked before it lands.
 - **Fork PRs.** The caller checks out `head.sha` from its own repository, so a PR from a fork is untested and can fail at checkout.
 
 ## Why it can be trusted
