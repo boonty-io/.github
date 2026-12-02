@@ -162,6 +162,20 @@ expectb none.json bump-ai-config.json true pending 'no gate receipt'
 expectb none.json bump-dotgithub.json true pending 'no gate receipt'
 # a writer's receipt is judged as before
 expectb gate-fail.json bump.json true failure 'code-review'
+# --- pin-bump PR (boonty-io/.github pin-bump.yml): same 7th argument, its own rule ---
+expectb none.json pin-bump.json true success 'exempt: boonty-io/.github pin bump to ccbd01cfd9c1 reproduced'
+expectb none.json pin-bump-ai-config.json true success 'exempt: boonty-io/.github pin bump to ccbd01cfd9c1 reproduced'
+expectb none.json pin-bump.json false pending 'no gate receipt'
+expectb none.json pin-bump.json '' pending 'no gate receipt'
+expectb none.json pin-bump-dotgithub.json true pending 'no gate receipt'
+expectb none.json pin-bump-fork.json true pending 'no gate receipt'
+expectb none.json pin-bump-branch-suffix.json true pending 'no gate receipt'
+expectb none.json pin-bump-branch-other.json true pending 'no gate receipt'
+expectb none.json pin-bump-short-sha.json true pending 'no gate receipt'
+expectb none.json pin-bump-upper-sha.json true pending 'no gate receipt'
+expectb none.json pin-bump-title-unanchored.json true pending 'no gate receipt'
+expectb none.json pin-bump-title-trailing.json true pending 'no gate receipt'
+expectb gate-fail.json pin-bump.json true failure 'code-review'
 # output is exactly key=value lines: the description cannot inject a second line
 n=$((n + 1))
 lines="$("$sut" "$F/pass.json" "$F/writers.txt" staging "$H2" | wc -l | tr -d ' ')"
