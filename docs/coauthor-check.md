@@ -1,6 +1,6 @@
 # AI Co-Authored-By check (`coauthor-check.yml`)
 
-A commit's author and committer are the human who made it. AI help is recorded as an `Assisted-by: Claude Code` trailer, never as an AI `Co-Authored-By` (ai-config `shared/40-conventional-commits.md`). Once [boonty-io/ai-config#1749](https://github.com/boonty-io/ai-config/pull/1749) ships, Claude Code sessions in a synced consumer write that trailer and refuse an AI `Co-Authored-By` when they commit. This check covers every other commit: it fails a pull request when any commit in its range carries an AI `Co-Authored-By` trailer.
+A commit's author and committer are the human who made it. AI help is recorded as an `Assisted-by: Claude Code` trailer, never as an AI `Co-Authored-By` (ai-config `shared/40-conventional-commits.md`). Since [boonty-io/ai-config#1749](https://github.com/boonty-io/ai-config/pull/1749) (merged 2026-11-27), Claude Code sessions in a consumer synced from a release that includes it write that trailer and refuse an AI `Co-Authored-By` when they commit. This check covers every other commit: it fails a pull request when any commit in its range carries an AI `Co-Authored-By` trailer.
 
 A repository makes it a required context in its `rulesets/repos/<repo>.json`. On a merge-queue branch the caller must also run on `merge_group`, or the queue waits on a context that never reports; the template does.
 
@@ -28,6 +28,6 @@ A base without the matcher, meaning a consumer on an ai-config release older tha
 
 - **The matcher comes from the base.** The script reads it with `git show <base>:.claude/hooks/check-commit-msg-coauthor.sh` into a temporary directory and runs it there. A PR that edits or empties its own copy is still judged by the base's. The matcher looks for its `coauthor-allowlist` beside itself, which is that temporary directory, so no allowlist from the PR's tree is read.
 - **No PR code runs.** The caller's checkout is used for its history only. The script comes from this repository, at the workflow's own commit.
-- **Read-only.** `pull_request` with `contents: read`, and no secrets.
+- **Read-only.** `pull_request` and `merge_group`, with `contents: read` and no secrets.
 
 Tests: `test/coauthor-check.test.sh` builds throwaway repositories with a stub matcher, and covers a clean range, a rejected commit, a neutered head copy, a base without the matcher, an unreadable range and a missing input.

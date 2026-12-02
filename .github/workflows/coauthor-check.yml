@@ -21,7 +21,8 @@
 # that lands), or the merge commit and the PR's commits on a MERGE queue. A
 # base without the matcher is skipped with a notice.
 #
-# Trust. `pull_request`, so a fork PR gets a read-only token and no secrets.
+# Trust. `pull_request` and `merge_group`: the token is read-only and no
+# secret is passed, and a fork PR gets no more.
 # The caller's checkout is history only: nothing from it is executed except
 # the base's matcher, read with `git show`, never the head's copy. Values
 # reach the script through `env:`, never through `${{ }}` in a `run:`.

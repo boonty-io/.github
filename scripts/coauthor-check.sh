@@ -5,8 +5,8 @@
 #
 # Run from the caller's checkout, with its history fetched, by
 # .github/workflows/coauthor-check.yml. Env:
-#   BASE_SHA  the PR's base commit (pull_request.base.sha)
-#   HEAD_SHA  the PR's head commit (pull_request.head.sha)
+#   BASE_SHA  the base commit: pull_request.base.sha, or merge_group.base_sha
+#   HEAD_SHA  the head commit: pull_request.head.sha, or merge_group.head_sha
 #
 # The pattern is not restated here. Every consumer synced by an ai-config
 # release that ships the matcher (boonty-io/ai-config#1749 onward) carries it
