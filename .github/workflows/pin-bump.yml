@@ -135,7 +135,8 @@ jobs:
           OLD_SHA="$(sed -nE 's/^pin-bump.sh: ([0-9a-f]{40}) -> .*/\1/p' <<<"$out")"
           TITLE="chore(ci): bump boonty-io/.github to ${NEW_SHA}"
           git checkout -q -B "$BRANCH_NAME"
-          git commit -q -am "$TITLE"
+          git add -u .github
+          git commit -q -m "$TITLE"
 
           # Facts for pin-bump-plan.sh, read before any push.
           REMOTE_SHA=""; FOREIGN=0; SAME_TREE=false

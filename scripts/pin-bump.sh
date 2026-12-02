@@ -16,8 +16,7 @@
 #     the shared repo does not know);
 #   - <new-sha> is not on main (origin/main, else main) of <shared-dir>.
 # Exit 3: every pin already is <new-sha>, nothing to do. Exit 2: usage.
-# Network-free. Tested by test/pin-bump.test.sh; gates-verify reproduces a bump
-# PR with it.
+# Network-free. Tested by test/pin-bump.test.sh.
 set -euo pipefail
 
 [ "$#" = 3 ] || { echo "usage: pin-bump.sh <consumer-dir> <new-sha> <shared-dir>" >&2; exit 2; }
