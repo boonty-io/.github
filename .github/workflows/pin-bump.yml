@@ -1,8 +1,8 @@
 # Keeps every consumer's pins on this repository current. Consumers call the
 # shared workflows and actions here as
 #   uses: boonty-io/.github/<path>@<sha> # main
-# with one sha per repository (on-demand-guard's one-ref rule). Dependabot does
-# not move these pins: they are untagged shas of main. This workflow does.
+# with one sha per repository (on-demand-guard's one-ref rule). This workflow
+# moves them.
 #
 # Once a day, and by hand (workflow_dispatch, for a fix that should not wait),
 # each consumer below gets ONE stable branch, chore/bump-boonty-github, that

@@ -342,9 +342,7 @@ branch (`test/shared-workflows-own-commit.test.sh`). They take no
 with an unknown input. To test a branch of this repository from a consumer,
 point the `uses:` lines at that branch: the scripts follow the `uses:` ref.
 
-This repository moves the pins. Dependabot does not: the shas are untagged
-commits of `main`, and the 2026-12-01 check found no Dependabot PR moving one;
-every move until then was made by hand. `pin-bump.yml` runs once a day (and by
+This repository moves the pins. `pin-bump.yml` runs once a day (and by
 hand, `workflow_dispatch`, for a fix that should not wait). For each consumer
 in its matrix it opens or updates one PR, from the stable branch
 `chore/bump-boonty-github`, titled
@@ -359,9 +357,8 @@ and to `test/pin-bump-workflow.test.sh`.
 
 The workflow mints a boonty-automation token scoped to one consumer, with the
 App key read in the `pin-bump` environment, restricted to `main`. The App must
-be installed on every consumer in the matrix. A consumer that still carries a
-`boonty-io-github` Dependabot group can drop it: it is harmless, and the
-2026-12-01 check found no PR opened by one.
+be installed on every consumer in the matrix. A consumer needs no Dependabot
+group for these pins; a `boonty-io-github` group it still carries can go.
 
 ## Runner routing (static tier)
 
