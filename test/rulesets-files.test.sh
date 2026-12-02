@@ -39,5 +39,16 @@ done
 if checks rulesets/repos/api-pos.json refs/heads/staging | grep -qx 'gates/verified 15368'; then ok "api-pos staging requires gates/verified"
 else ko "api-pos staging does not require gates/verified"; fi
 
+# coauthor-check (docs/coauthor-check.md): required on the pilots' staging,
+# pinned to GitHub Actions, and never on a ruleset naming refs/heads/main, whose
+# delivery PRs carry history from before the rule (no history is rewritten).
+for r in webapp-admin webapp-business api-webapp; do
+  if checks "rulesets/repos/$r.json" refs/heads/staging | grep -qx 'coauthor / coauthor-check 15368'; then ok "$r staging requires coauthor / coauthor-check"
+  else ko "$r staging does not require coauthor / coauthor-check pinned to 15368"; fi
+done
+for f in "${files[@]}"; do
+  if checks "$f" refs/heads/main | grep -q '^coauthor / coauthor-check '; then ko "$f: main requires coauthor-check: delivery PRs would block on old commits"; fi
+done
+
 echo; [ "$fail" -eq 0 ] && echo "all passed" || echo "$fail failed"
 [ "$fail" -eq 0 ]
