@@ -3,18 +3,26 @@
 #
 # Reusable (`workflow_call`). A consumer calls it from a short
 # `.github/workflows/coauthor-check.yml` (templates/coauthor-check.yml) on
-# `pull_request` opened, synchronize and reopened. It is not a required
-# context: the rule (ai-config shared/40) is that the human is the author and
-# AI help is an `Assisted-by: Claude Code` trailer, and this check is the
-# backstop for commits made outside Claude Code. Claude Code's own hook
-# refuses them once boonty-io/ai-config#1749 ships.
+# `pull_request` opened, synchronize and reopened, and on `merge_group`
+# checks_requested. A repository makes it a required context in its rulesets
+# file; the `merge_group` trigger is what lets a merge-queue branch require it,
+# since a `pull_request` run never reports on the queue's own commit. The rule
+# (ai-config shared/40) is that the human is the author and AI help is an
+# `Assisted-by: Claude Code` trailer. Claude Code's own hook refuses an AI
+# trailer since boonty-io/ai-config#1749; this check is the backstop for
+# commits made outside Claude Code.
 #
 # One matcher. scripts/coauthor-check.sh holds no pattern: it runs the
 # consumer's synced `.claude/hooks/check-commit-msg-coauthor.sh` (ai-config's
-# matcher) as it is on the PR's BASE commit, over every commit message in
-# base..head. A base without that file is skipped with a notice.
+# matcher) as it is on the BASE commit, over every commit message in
+# base..head. On `pull_request` that is the PR's base and head. On
+# `merge_group` it is the queue entry's base and head, so the range is what
+# the queue built: one squash commit on a SQUASH queue (its message is the one
+# that lands), or the merge commit and the PR's commits on a MERGE queue. A
+# base without the matcher is skipped with a notice.
 #
-# Trust. `pull_request`, so a fork PR gets a read-only token and no secrets.
+# Trust. `pull_request` and `merge_group`: the token is read-only and no
+# secret is passed, and a fork PR gets no more.
 # The caller's checkout is history only: nothing from it is executed except
 # the base's matcher, read with `git show`, never the head's copy. Values
 # reach the script through `env:`, never through `${{ }}` in a `run:`.
@@ -42,7 +50,7 @@ jobs:
       - name: Check out the PR history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -65,6 +73,6 @@ jobs:
 
       - name: Scan the commit messages
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: bash .boonty-github/scripts/coauthor-check.sh

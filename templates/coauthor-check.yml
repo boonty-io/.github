@@ -7,6 +7,10 @@ name: coauthor-check
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  # A required context on a merge-queue branch must report on the queue's own
+  # commit, which no pull_request run does.
+  merge_group:
+    types: [checks_requested]
 
 permissions: {}
 
