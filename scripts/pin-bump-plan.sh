@@ -12,8 +12,18 @@
 #   open_pr          the open PR whose head is the stable branch, or null
 #   same_tree        the new commit has the branch head's tree and parent
 # Prints {action, reason}: create | update | unchanged | leave.
-# Exit 1 on facts it cannot read. Tested by test/pin-bump.test.sh.
+# Exit 1 on facts it cannot read.
+#
+# pin-bump-plan.sh foreign <bot-email>: counts foreign_commits from
+# `git log --format='%ae %ce'` lines on stdin (author, committer). A commit is
+# the App's when its author is <bot-email> and its committer is <bot-email> or
+# GitHub (noreply@github.com). Tested by test/pin-bump.test.sh.
 set -uo pipefail
+if [ "${1:-}" = foreign ]; then
+  [ -n "${2:-}" ] || { echo "usage: pin-bump-plan.sh foreign <bot-email>" >&2; exit 2; }
+  awk -v b="$2" 'NF && !($1 == b && ($2 == b || $2 == "noreply@github.com")) { n++ } END { print n + 0 }'
+  exit
+fi
 facts="$(cat)"
 jq -e '(.branch_exists|type=="boolean") and (.same_tree|type=="boolean")
   and (.foreign_commits|type=="number" and .>=0 and .==floor)

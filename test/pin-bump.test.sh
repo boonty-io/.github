@@ -121,5 +121,18 @@ expect '{"branch_exists":true,"foreign_commits":0,"open_pr":7,"same_tree":true}'
 expect '{"branch_exists":true,"foreign_commits":2,"open_pr":7,"same_tree":false}' leave
 if printf '{"branch_exists":"yes"}' | "$plan" >/dev/null 2>&1; then ko "plan accepts bad facts"; else ok "plan refuses bad facts"; fi
 
+# foreign: the App's own commits, and its commits rebased by GitHub, are not
+# foreign; a human's commit, a human's amend of the App's commit, and a commit
+# under a look-alike address are.
+B='1+app[bot]@users.noreply.github.com'
+f() { "$plan" foreign "$B" <<<"$1"; }
+if [ "$(f "$B $B")" = 0 ]; then ok "the App's commit is not foreign"; else ko "App commit counted: $(f "$B $B")"; fi
+if [ "$(f "$B noreply@github.com")" = 0 ]; then ok "a GitHub UI rebase of the App's commit is not foreign"; else ko "UI rebase counted"; fi
+if [ "$(f "x@y $B")" = 1 ]; then ok "a human-authored commit is foreign"; else ko "human author: $(f "x@y $B")"; fi
+if [ "$(f "$B x@y")" = 1 ]; then ok "a human's amend of the App's commit is foreign"; else ko "human amend: $(f "$B x@y")"; fi
+if [ "$(f "$(printf '%s %s\n%s %s\n%s %s' "$B" "$B" "2+app[bot]@users.noreply.github.com" "$B" "x@y" "x@y")")" = 2 ]; then
+  ok "counts each foreign commit"; else ko "multi-line count wrong"; fi
+if [ "$(f "")" = 0 ]; then ok "no commits, none foreign"; else ko "empty input: $(f "")"; fi
+
 echo "$((n-fail))/$n passed"
 [ "$fail" = 0 ]

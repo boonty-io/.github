@@ -360,8 +360,8 @@ and to `test/pin-bump-workflow.test.sh`.
 The workflow mints a boonty-automation token scoped to one consumer, with the
 App key read in the `pin-bump` environment, restricted to `main`. The App must
 be installed on every consumer in the matrix. A consumer that still carries a
-`boonty-io-github` Dependabot group can drop it: it is harmless, and it never
-opened a PR.
+`boonty-io-github` Dependabot group can drop it: it is harmless, and the
+2026-12-01 check found no PR opened by one.
 
 ## Runner routing (static tier)
 

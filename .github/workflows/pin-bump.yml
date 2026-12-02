@@ -17,9 +17,12 @@
 # scoped to that one consumer (contents, pull-requests, workflows write). The
 # App key is read in the `pin-bump` environment, restricted to main
 # (rulesets/environments/.github.json), so only main's copy of this file runs
-# with it; a dispatch from another branch fails at the mint step. The App must
-# be installed on every consumer below; a consumer it is not installed on fails
-# at the mint step, before anything is pushed.
+# with it: once an owner has created that environment with its main-only
+# branch policy, GitHub refuses a job dispatched from another branch before
+# any step runs. (A missing environment is created on first use without that
+# policy, which is why the owner creates it before this file is merged.) The
+# App must be installed on every consumer below; a consumer it is not
+# installed on fails at the mint step, before anything is pushed.
 name: pin-bump
 
 on:
@@ -141,7 +144,7 @@ jobs:
             REMOTE_SHA="$(git rev-parse "origin/${BRANCH_NAME}")"
             # Read first, count second: a failing git log fails the job.
             WHO="$(git log --format='%ae %ce' "origin/${BASE_BRANCH}..${REMOTE_SHA}")"
-            FOREIGN="$(awk -v b="$BOT_EMAIL" 'NF && !($1 == b && ($2 == b || $2 == "noreply@github.com"))' <<<"$WHO" | wc -l | tr -d ' ')"
+            FOREIGN="$(../shared/scripts/pin-bump-plan.sh foreign "$BOT_EMAIL" <<<"$WHO")"
             if [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "${REMOTE_SHA}^{tree}")" ] \
               && [ "$(git rev-parse 'HEAD^')" = "$(git rev-parse "${REMOTE_SHA}^")" ]; then SAME_TREE=true; fi
           else
