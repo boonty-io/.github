@@ -6,10 +6,16 @@
 # when any of these holds:
 #   1. the PR has an unresolved review thread, from anyone;
 #   2. a Graphify check run (app graphify-labs) on the PR head is not completed;
-#   3. there is no Graphify check run on the head, and the PR became ready
-#      (its last ready_for_review event, else its creation) less than
-#      BOT_REVIEW_WAIT seconds ago (default 600). After that, a missing run
-#      passes: a workspace past Graphify's monthly review cap gets no review.
+#   3. there is no Graphify check run on the head, and the later of the PR
+#      becoming ready (its last ready_for_review event, else its creation) and
+#      the head commit's date is less than BOT_REVIEW_WAIT seconds ago
+#      (default 600): Graphify reviews each new head. After that, a missing
+#      run passes: a workspace past Graphify's monthly review cap gets no review.
+#
+# It narrows the gap and does not close it: it judges once, when the entry is
+# built, so a thread posted after that (by Graphify after its run, or by
+# another bot) is not seen. A PR with more than 100 review threads always
+# fails; an owner merges it by the ruleset bypass.
 #
 # Why at the merge group: the ruleset's required_review_thread_resolution is
 # judged when the PR enters the queue. ai-config#1770 entered at 14:58:26
@@ -33,19 +39,21 @@ err() { echo "::error title=bot-review-check::$1"; exit 1; }
 
 # shellcheck disable=SC2016 # GraphQL variables, not shell ones
 query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){
-  headRefOid createdAt
+  headRefOid createdAt commits(last:1){nodes{commit{committedDate}}}
   timelineItems(itemTypes:[READY_FOR_REVIEW_EVENT],last:1){nodes{...on ReadyForReviewEvent{createdAt}}}
   reviewThreads(first:100){totalCount nodes{isResolved}}}}}'
 pr_json="$(gh api graphql -f query="$query" -f o="${repo%/*}" -f r="${repo#*/}" -F n="$pr")" \
   || err "could not read #$pr."
 facts="$(jq -er '.data.repository.pullRequest
-  | [.headRefOid, (.timelineItems.nodes[-1].createdAt // .createdAt),
+  | [.headRefOid, (.timelineItems.nodes[-1].createdAt // .createdAt), .commits.nodes[-1].commit.committedDate,
      .reviewThreads.totalCount, ([.reviewThreads.nodes[] | select(.isResolved | not)] | length),
      (.reviewThreads.nodes | length)] | @tsv' <<< "$pr_json")" || err "could not parse the answer for #$pr."
-IFS=$'\t' read -r head ready_at total open seen <<< "$facts"
+IFS=$'\t' read -r head ready_at head_at total open seen <<< "$facts"
 [[ "$head" =~ ^[0-9a-f]{40}$ ]] || err "could not read the head of #$pr."
 [ "$total" = "$seen" ] || err "could not read every review thread of #$pr ($seen of $total)."
-ready_s="$(jq -enr --arg t "$ready_at" '$t | fromdateiso8601')" || err "could not read when #$pr became ready."
+# The window starts at the later of ready and the head commit.
+ready_s="$(jq -enr --arg a "$ready_at" --arg b "$head_at" '[$a, $b] | map(fromdateiso8601) | max')" \
+  || err "could not read when #$pr became ready or when its head was committed."
 
 runs="$(gh api "repos/$repo/commits/$head/check-runs?check_name=Graphify&per_page=100")" \
   || err "could not read the Graphify check runs on $head."
@@ -62,7 +70,7 @@ if [ "$n_pending" -gt 0 ]; then
   echo "::error title=bot-review-check::Graphify is still reviewing $head. Enqueue again once its check completes and its threads are answered."
   bad=1
 elif [ "$n_runs" = 0 ] && [ $((now - ready_s)) -lt "$wait_s" ]; then
-  echo "::error title=bot-review-check::no Graphify review yet: #$pr became ready $(( (now - ready_s) / 60 )) min ago, under $((wait_s / 60)) min. Enqueue again once the review is in, or after $((wait_s / 60)) min if none comes."
+  echo "::error title=bot-review-check::no Graphify review yet: #$pr became ready, or got its head, $(( (now - ready_s) / 60 )) min ago, under $((wait_s / 60)) min. Enqueue again once the review is in, or after $((wait_s / 60)) min if none comes."
   bad=1
 fi
 [ "$bad" = 0 ] || exit 1

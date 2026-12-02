@@ -20,8 +20,8 @@ cat > "$work/bin/gh" <<'STUB'
 case "$*" in
   "api graphql "*)
     [ "${STUB_GQL_FAIL:-}" = 1 ] && exit 1
-    printf '{"data":{"repository":{"pullRequest":{"headRefOid":"%s","createdAt":"%s","timelineItems":{"nodes":[%s]},"reviewThreads":{"totalCount":%s,"nodes":[%s]}}}}}\n' \
-      "$STUB_HEAD" "${STUB_CREATED:-2026-12-02T14:00:00Z}" "${STUB_READY:-}" "${STUB_THREADS_TOTAL:-0}" "${STUB_THREADS:-}" ;;
+    printf '{"data":{"repository":{"pullRequest":{"headRefOid":"%s","createdAt":"%s","commits":{"nodes":[{"commit":{"committedDate":"%s"}}]},"timelineItems":{"nodes":[%s]},"reviewThreads":{"totalCount":%s,"nodes":[%s]}}}}}\n' \
+      "$STUB_HEAD" "${STUB_CREATED:-2026-12-02T14:00:00Z}" "${STUB_HEAD_AT:-2026-12-02T13:00:00Z}" "${STUB_READY:-}" "${STUB_THREADS_TOTAL:-0}" "${STUB_THREADS:-}" ;;
   "api repos/boonty-io/ai-config/commits/"*"/check-runs?check_name=Graphify&per_page=100")
     [ "${STUB_RUNS_FAIL:-}" = 1 ] && exit 1
     printf '{"total_count":0,"check_runs":[%s]}\n' "${STUB_RUNS:-}" ;;
@@ -73,6 +73,11 @@ case_ "never a draft, created over 10 min ago, no run passes" 0 "no Graphify che
 # The latest ready event counts: flipped back to draft and ready again.
 case_ "the clock runs from the last ready event" 1 "no Graphify review yet" \
   STUB_READY="$(ready 2026-12-02T15:08:00Z)"
+# A head pushed after ready restarts the window: Graphify reviews each new head.
+case_ "a head newer than ready restarts the window" 1 "no Graphify review yet" \
+  STUB_READY="$(ready 2026-12-02T14:00:00Z)" STUB_HEAD_AT=2026-12-02T15:07:00Z
+case_ "an old head after an old ready passes" 0 "no Graphify check run" \
+  STUB_READY="$(ready 2026-12-02T14:00:00Z)" STUB_HEAD_AT=2026-12-02T14:30:00Z
 # A check named Graphify from another app does not count as Graphify's.
 case_ "a same-named run from another app is ignored" 1 "no Graphify review yet" \
   STUB_READY="$(ready 2026-12-02T15:08:00Z)" STUB_RUNS="$(run completed github-actions)"
@@ -88,6 +93,13 @@ n=$((n + 1))
 out="$(env PATH="$work/bin:$PATH" "$sut" boonty-io/ai-config 'x;y' 2>&1)"; rc=$?
 if [ "$rc" = 1 ] && [[ "$out" == *"not a PR number"* ]]; then echo "✓ a non-numeric PR number is refused"
 else echo "✗ a non-numeric PR number is refused: exit $rc"; fail=$((fail + 1)); fi
+
+# The reusable workflow judges only on merge_group and names the PR from the queue ref.
+wf="$here/../.github/workflows/bot-review-check.yml"
+for want in "if: github.event_name != 'merge_group'" "scripts/merge-group-target.sh \"\$HEAD_REF\" \"\$BASE_REF\"" "scripts/bot-review-check.sh \"\$GITHUB_REPOSITORY\" \"\$pr\""; do
+  n=$((n + 1))
+  if grep -qF "$want" "$wf"; then echo "✓ workflow has: $want"; else echo "✗ workflow lacks: $want"; fail=$((fail + 1)); fi
+done
 
 echo; echo "$((n - fail))/$n passed"
 [ "$fail" -eq 0 ]
