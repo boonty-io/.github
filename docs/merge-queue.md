@@ -163,7 +163,9 @@ the commit message (AI trailers) should be the exception. What lands is the
 queue commit's message, not the PR's commits, so on `merge_group` such a
 check has to judge that message to catch anything (see "The commit message
 that lands"). `coauthor-check` does, in a repository whose caller runs on
-`merge_group`, and so does ai-config's `pr-policy` (ai-config#1554).
+`merge_group`, and so does ai-config's `pr-policy` (ai-config#1554). The other
+exception is `bot-review-check`: it judges on `merge_group` because a bot's
+review threads can arrive after the enqueue (`docs/bot-review-check.md`).
 
 `scripts/on-demand-guard.py` refuses a suite without `merge_group`. Before a
 repository's queue ruleset merges, check every other producer by hand

@@ -1,0 +1,23 @@
+# Bot review check — copy into <repo>/.github/workflows/bot-review-check.yml.
+# See boonty-io/.github .github/workflows/bot-review-check.yml for what it does
+# and why it can be trusted. Replace <sha> with the boonty-io/.github main
+# commit to pin (docs/on-demand-ci.md, "Pinning").
+name: bot-review-check
+
+on:
+  # Reports the context on the PR (a pass with a notice); the judgment runs on
+  # the queue's own commit.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+jobs:
+  bot-review:
+    uses: boonty-io/.github/.github/workflows/bot-review-check.yml@<sha> # main
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
