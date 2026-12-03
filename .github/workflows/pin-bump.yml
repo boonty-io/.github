@@ -79,6 +79,12 @@ jobs:
       BASE_BRANCH: ${{ matrix.base }}
       BRANCH_NAME: chore/bump-boonty-github
       DRY_RUN: ${{ inputs.dry_run || false }}
+      # Consumers indexed in the Graphify workspace: their bump PRs get a
+      # Graphify review to answer, so the body says so instead of giving a
+      # reason for its absence (ai-config shared/43, "Bot review threads before
+      # merge"). Kept by hand: when a consumer is indexed or dropped in
+      # Graphify, change this list and test/pin-bump-workflow.test.sh.
+      GRAPHIFY_INDEXED: 'ai-config pos-app-android'
       # Consumers' husky hooks are not this bot's to run.
       HUSKY: '0'
     steps:
@@ -163,8 +169,12 @@ jobs:
             unchanged) echo "outcome=unchanged" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
 
+          case " ${GRAPHIFY_INDEXED} " in
+            *" ${CONSUMER} "*) BOT_REVIEW="A Graphify review is expected on this repository: answer it before merge." ;;
+            *) BOT_REVIEW="No Graphify review: ${CONSUMER} is not indexed in the Graphify workspace." ;;
+          esac
           BODY="$(cat <<EOF
-          Automated pin bump by [pin-bump](${RUN_URL}): every \`uses: boonty-io/.github/...\` pin moves from \`${OLD_SHA}\` to \`${NEW_SHA}\`, the head of boonty-io/.github main ([changes](https://github.com/boonty-io/.github/compare/${OLD_SHA}...${NEW_SHA})). Only the pin lines change.
+          Automated pin bump by [pin-bump](${RUN_URL}): every \`uses: boonty-io/.github/...\` pin moves from \`${OLD_SHA}\` to \`${NEW_SHA}\`, the commit this run read as boonty-io/.github main ([changes](https://github.com/boonty-io/.github/compare/${OLD_SHA}...${NEW_SHA})). Only the pin lines change.
 
           ## Mutation checks
 
@@ -173,6 +183,10 @@ jobs:
           ## Plan artifact
 
           not published: automated pin bump, no plan.
+
+          ## Bot review
+
+          ${BOT_REVIEW}
           EOF
           )"
 

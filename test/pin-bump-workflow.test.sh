@@ -65,5 +65,20 @@ else ko "the workflow does not call scripts/pin-bump.sh and scripts/pin-bump-pla
 if grep -q -- '--force-with-lease="refs/heads/${BRANCH_NAME}:${REMOTE_SHA}"' "$wf"; then ok "push is leased to the sha the facts were read at"
 else ko "push is not leased"; fi
 
+# The PR body's bot-review line: "answer the review" for an indexed consumer,
+# the not-indexed reason for any other. The case statement is taken from the workflow itself.
+snippet="$(awk '/case " \$\{GRAPHIFY_INDEXED\} " in/,/^ *esac$/' "$wf")"
+indexed="$(sed -nE "s/^ *GRAPHIFY_INDEXED: '([^']*)'$/\1/p" "$wf")"
+bot() { GRAPHIFY_INDEXED="$indexed" CONSUMER="$1" bash -c "$snippet"$'\n''printf %s "$BOT_REVIEW"'; }
+if [ -n "$snippet" ] && [ "$(bot api-core)" = "No Graphify review: api-core is not indexed in the Graphify workspace." ]; then
+  ok "a consumer outside the Graphify workspace gets the not-indexed line"; else ko "not-indexed line: '$(bot api-core)'"; fi
+if [ "$(bot ai-config)" = "A Graphify review is expected on this repository: answer it before merge." ] \
+   && [ "$(bot pos-app-android)" = "$(bot ai-config)" ]; then ok "an indexed consumer is told to answer the review"
+else ko "indexed line: '$(bot ai-config)' / '$(bot pos-app-android)'"; fi
+if [ "$(bot app-android)" = "$(bot api-core | sed 's/api-core/app-android/')" ] && [ "$(bot ai-config-x)" != "$(bot ai-config)" ]; then
+  ok "a name that is only part of, or longer than, an indexed one is not indexed"; else ko "partial-name match: '$(bot app-android)'"; fi
+if grep -q '^          ## Bot review$' "$wf" && grep -q '^          \${BOT_REVIEW}$' "$wf"; then ok "the body carries the Bot review section"
+else ko "Bot review section missing from the body"; fi
+
 echo "$((n-fail))/$n passed"
 [ "$fail" = 0 ]
