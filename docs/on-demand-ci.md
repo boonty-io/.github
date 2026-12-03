@@ -369,7 +369,8 @@ exempt.
 
 The exemption covers `gates/verified` only. A bump PR still needs every other
 check its repository requires, the `ci/*` suites included. For an audit, each
-exempted PR's `gates/verified` description names the sha, and the PR body links
+exempted PR's `gates/verified` description names the sha's first 12
+characters, and the PR body links
 the run that opened it and the compare range; the code at that sha reached
 `main` here through its own PR. The exemption has no expiry:
 it holds as long as `scripts/gates-verify.sh` carries `exempt_pin_bump`.

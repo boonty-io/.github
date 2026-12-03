@@ -65,8 +65,8 @@ else ko "the workflow does not call scripts/pin-bump.sh and scripts/pin-bump-pla
 if grep -q -- '--force-with-lease="refs/heads/${BRANCH_NAME}:${REMOTE_SHA}"' "$wf"; then ok "push is leased to the sha the facts were read at"
 else ko "push is not leased"; fi
 
-# The PR body's bot-review line: none for an indexed consumer, a reason for
-# any other. The case statement is taken from the workflow itself.
+# The PR body's bot-review line: "answer the review" for an indexed consumer,
+# the not-indexed reason for any other. The case statement is taken from the workflow itself.
 snippet="$(awk '/case " \$\{GRAPHIFY_INDEXED\} " in/,/^ *esac$/' "$wf")"
 indexed="$(sed -nE "s/^ *GRAPHIFY_INDEXED: '([^']*)'$/\1/p" "$wf")"
 bot() { GRAPHIFY_INDEXED="$indexed" CONSUMER="$1" bash -c "$snippet"$'\n''printf %s "$BOT_REVIEW"'; }

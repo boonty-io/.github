@@ -80,8 +80,10 @@ jobs:
       BRANCH_NAME: chore/bump-boonty-github
       DRY_RUN: ${{ inputs.dry_run || false }}
       # Consumers indexed in the Graphify workspace: their bump PRs get a
-      # Graphify review to answer, so the body names no reason for its absence
-      # (ai-config shared/43, "Bot review threads before merge").
+      # Graphify review to answer, so the body says so instead of giving a
+      # reason for its absence (ai-config shared/43, "Bot review threads before
+      # merge"). Kept by hand: when a consumer is indexed or dropped in
+      # Graphify, change this list and test/pin-bump-workflow.test.sh.
       GRAPHIFY_INDEXED: 'ai-config pos-app-android'
       # Consumers' husky hooks are not this bot's to run.
       HUSKY: '0'
