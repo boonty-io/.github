@@ -181,6 +181,10 @@
               "integration_id": 15368
             },
             {
+              "context": "coauthor / coauthor-check",
+              "integration_id": 15368
+            },
+            {
               "context": "docs-impact / check",
               "integration_id": 15368
             }
