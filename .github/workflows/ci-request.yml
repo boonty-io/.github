@@ -205,16 +205,9 @@ jobs:
           set -euo pipefail
           "$GITHUB_WORKSPACE/scripts/ai-config-only.sh" "$BASE" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
 
-      - name: Consume the label
-        if: steps.decide.outputs.go == 'true' && steps.decide.outputs.source == 'label'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ steps.decide.outputs.pr }}
-          LABEL: ${{ inputs.label }}
-        run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label "$LABEL"
-
       # Used only by `gh workflow run` below: a dispatch made with this token raises
       # `workflow_run` for the suites chained on the dispatched one (boonty-io/.github#74).
+      # Minted before the label is consumed, so a bad key fails with the label still on.
       - name: Mint the dispatch token
         id: app
         if: steps.decide.outputs.go == 'true' && steps.ready.outputs.skip != 'true' && env.HAS_DISPATCH_APP == 'true'
@@ -225,6 +218,14 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-actions: write
+
+      - name: Consume the label
+        if: steps.decide.outputs.go == 'true' && steps.decide.outputs.source == 'label'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.decide.outputs.pr }}
+          LABEL: ${{ inputs.label }}
+        run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label "$LABEL"
 
       - name: Dispatch the suites
         id: dispatch
@@ -244,6 +245,11 @@ jobs:
           AI_CONFIG_ONLY_WORKFLOWS: ${{ inputs.ai-config-only-workflows }}
         run: |
           set -euo pipefail
+          if [ "${HAS_DISPATCH_APP:-false}" = "true" ] && [ -z "$DISPATCH_TOKEN" ]; then
+            # Falling back to GITHUB_TOKEN would dispatch fine and start no chained suite.
+            echo "::error title=ci-request::dispatch-app-private-key was passed but no App token was minted: not dispatching with GITHUB_TOKEN"
+            exit 1
+          fi
           narrowed=false
           if [ "$ONLY" = "true" ]; then
             why=""
