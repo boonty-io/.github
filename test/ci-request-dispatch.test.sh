@@ -40,7 +40,7 @@ run_case() {
   cp "$root/scripts/ci-request-already-ran.sh" "$d/ws/scripts/"
   [ "$3" = - ] || cp "$here/fixtures/runs/$3" "$d/runs/a.yml.json"
   [ "$4" = - ] || cp "$here/fixtures/runs/$4" "$d/runs/b.yml.json"
-  (cd "$d/ws" && env PATH="$work/bin:$PATH" GH_TOKEN=job DISPATCH_TOKEN="${DTOKEN:-}" RUNS_DIR="$d/runs" GH_LOG="$d/log" GITHUB_REPOSITORY=o/r \
+  (cd "$d/ws" && env PATH="$work/bin:$PATH" GH_TOKEN=job DISPATCH_TOKEN="${DTOKEN:-}" HAS_DISPATCH_APP="${HAS_APP:-false}" RUNS_DIR="$d/runs" GH_LOG="$d/log" GITHUB_REPOSITORY=o/r \
     PR=9 HEAD_REF=feat/x HEAD_SHA=abcdef1234567 BASE=main DEFAULT_WORKFLOWS="${DEFAULTS:-a.yml,b.yml}" OVERRIDE_WORKFLOWS= GITHUB_OUTPUT="$d/ghout" \
     FORCE="$2" COMMAND=/ci ONLY="${ONLY:-}" AI_CONFIG_ONLY_WORKFLOWS="${AOW:-}" bash -e "$work/step.sh" >"$d/out" 2>&1) || echo "exit $?" >> "$d/log"
   LOG="$(cat "$d/log")"; OUT="$(cat "$d/ghout")"
@@ -94,6 +94,13 @@ if has 'token b.yml app' && hasnt 'token b.yml job' && has 'api-token job' && ha
   ok "App token: dispatch uses it, API reads and the comment keep the job token"; else ko "app-token: $LOG"; fi
 run_case no-app-token false none.json none.json
 if has 'token a.yml job' && has 'token b.yml job'; then ok "no App: dispatch falls back to the job token"; else ko "no-app-token: $LOG"; fi
+# The caller passed the App but no token came out: fail rather than fall back to the
+# job token, which would dispatch fine and silently start no chained suite again.
+HAS_APP=true run_case app-no-token false none.json none.json
+if hasnt dispatch && grep -q "::error" "$work/app-no-token/out" && printf '%s\n' "$LOG" | grep -q '^exit '; then
+  ok "App passed but no token: refused, nothing dispatched"; else ko "app-no-token: $LOG"; fi
+HAS_APP=true DTOKEN=app run_case app-and-token false none.json none.json
+if has 'token a.yml app' && has 'token b.yml app'; then ok "App passed and token minted: both dispatched with it"; else ko "app-and-token: $LOG"; fi
 if python3 "$here/ci-request-app-step.py" "$root/.github/workflows/ci-request.yml"; then
   ok "App step: actions:write only, this repo only, optional secrets, job token kept for the rest"; else ko "App step shape"; fi
 

@@ -15,8 +15,14 @@ assert w.get("permission-actions") == "write", w
 assert [k for k in w if k.startswith("permission-")] == ["permission-actions"], w
 assert w.get("owner") == "${{ github.repository_owner }}", w
 assert w.get("repositories") == "${{ github.event.repository.name }}", w
-# Minted only when the caller passed the App; a caller without it keeps working.
-assert "env.HAS_DISPATCH_APP == 'true'" in app["if"], app["if"]
+# Minted only for a request that dispatches, and only when the caller passed the App;
+# a caller without it keeps working.
+for cond in ("steps.decide.outputs.go == 'true'", "steps.ready.outputs.skip != 'true'", "env.HAS_DISPATCH_APP == 'true'"):
+    assert cond in app["if"], app["if"]
+# Before the label is consumed, so a bad key fails the job with the label still on;
+# and before the dispatch, which reads its output.
+names = [s.get("name") for s in steps]
+assert names.index(app["name"]) < names.index("Consume the label") < names.index("Dispatch the suites"), names
 assert wf["jobs"]["request"]["env"]["HAS_DISPATCH_APP"] == "${{ secrets.dispatch-app-private-key != '' }}"
 secrets = wf[True]["workflow_call"]["secrets"]  # PyYAML reads the `on:` key as True
 assert set(secrets) == {"dispatch-app-client-id", "dispatch-app-private-key"}, secrets
