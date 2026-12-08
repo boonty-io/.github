@@ -8,6 +8,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$here/.."
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 fail=0; n=0
+python3 -c 'import yaml' 2>/dev/null || { echo "✗ needs python3 with PyYAML (pip install pyyaml)"; exit 1; }
 ok() { n=$((n + 1)); echo "✓ $1"; }
 ko() { n=$((n + 1)); echo "✗ $1"; fail=$((fail + 1)); }
 
