@@ -215,8 +215,9 @@ The App token is minted only for a request that dispatches, is scoped to the
 calling repository and to `actions: write`, and is used by `gh workflow run`
 alone: reading earlier runs and commenting on the PR keep `GITHUB_TOKEN`
 (`test/ci-request-dispatch.test.sh`). A caller that passes neither secret
-dispatches with `GITHUB_TOKEN`, as before. Pass both: the private key alone
-turns the step on, and minting then fails for want of the client ID.
+dispatches with `GITHUB_TOKEN`, as before. Pass both: either one alone turns
+the step on, and minting then fails for want of the other, so half a
+configuration fails the request instead of silently keeping `GITHUB_TOKEN`.
 
 ### Prefilter: non-requests bill nothing
 

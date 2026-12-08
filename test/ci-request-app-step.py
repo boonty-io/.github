@@ -23,7 +23,9 @@ for cond in ("steps.decide.outputs.go == 'true'", "steps.ready.outputs.skip != '
 # and before the dispatch, which reads its output.
 names = [s.get("name") for s in steps]
 assert names.index(app["name"]) < names.index("Consume the label") < names.index("Dispatch the suites"), names
-assert wf["jobs"]["request"]["env"]["HAS_DISPATCH_APP"] == "${{ secrets.dispatch-app-private-key != '' }}"
+# Either secret turns the App on, so half a configuration fails at minting instead of
+# silently keeping GITHUB_TOKEN.
+assert wf["jobs"]["request"]["env"]["HAS_DISPATCH_APP"] == "${{ secrets.dispatch-app-client-id != '' || secrets.dispatch-app-private-key != '' }}"
 secrets = wf[True]["workflow_call"]["secrets"]  # PyYAML reads the `on:` key as True
 assert set(secrets) == {"dispatch-app-client-id", "dispatch-app-private-key"}, secrets
 assert all(not v.get("required") for v in secrets.values()), secrets
