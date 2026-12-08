@@ -60,6 +60,18 @@ on:
         required: false
         default: ''
         type: string
+    secrets:
+      dispatch-app-client-id:
+        description: >-
+          Opt-in, with `dispatch-app-private-key`. Client ID of a GitHub App installed on the calling
+          repository with Actions read and write. The suites are then dispatched with a token of that App,
+          scoped to this repository and to Actions only. A dispatch made with the job's GITHUB_TOKEN raises
+          no `workflow_run` event, so a suite chained on a dispatched one (`on: workflow_run`) never starts
+          (boonty-io/.github#74). Leave both unset to dispatch with GITHUB_TOKEN as before.
+        required: false
+      dispatch-app-private-key:
+        description: Private key of the App named by `dispatch-app-client-id`.
+        required: false
     outputs:
       requested:
         description: '`true` when the event was a CI request and the suites were dispatched.'
@@ -82,6 +94,9 @@ jobs:
       contents: read
       actions: write        # gh workflow run
       pull-requests: write  # consume the label
+    env:
+      # `secrets` cannot be read in a step's `if:`, so the App step checks this instead.
+      HAS_DISPATCH_APP: ${{ secrets.dispatch-app-private-key != '' }}
     outputs:
       go: ${{ steps.decide.outputs.go }}
       pr: ${{ steps.decide.outputs.pr }}
@@ -190,6 +205,20 @@ jobs:
           set -euo pipefail
           "$GITHUB_WORKSPACE/scripts/ai-config-only.sh" "$BASE" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
 
+      # Used only by `gh workflow run` below: a dispatch made with this token raises
+      # `workflow_run` for the suites chained on the dispatched one (boonty-io/.github#74).
+      # Minted before the label is consumed, so a bad key fails with the label still on.
+      - name: Mint the dispatch token
+        id: app
+        if: steps.decide.outputs.go == 'true' && steps.ready.outputs.skip != 'true' && env.HAS_DISPATCH_APP == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.dispatch-app-client-id }}
+          private-key: ${{ secrets.dispatch-app-private-key }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: write
+
       - name: Consume the label
         if: steps.decide.outputs.go == 'true' && steps.decide.outputs.source == 'label'
         env:
@@ -203,6 +232,7 @@ jobs:
         if: steps.decide.outputs.go == 'true' && steps.ready.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          DISPATCH_TOKEN: ${{ steps.app.outputs.token }}
           PR: ${{ steps.decide.outputs.pr }}
           HEAD_REF: ${{ steps.pr.outputs.head_ref }}
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
@@ -215,6 +245,11 @@ jobs:
           AI_CONFIG_ONLY_WORKFLOWS: ${{ inputs.ai-config-only-workflows }}
         run: |
           set -euo pipefail
+          if [ "${HAS_DISPATCH_APP:-false}" = "true" ] && [ -z "$DISPATCH_TOKEN" ]; then
+            # Falling back to GITHUB_TOKEN would dispatch fine and start no chained suite.
+            echo "::error title=ci-request::dispatch-app-private-key was passed but no App token was minted: not dispatching with GITHUB_TOKEN"
+            exit 1
+          fi
           narrowed=false
           if [ "$ONLY" = "true" ]; then
             why=""
@@ -267,7 +302,7 @@ jobs:
               fi
             fi
             echo "dispatching $wf on $HEAD_REF ($HEAD_SHA) for PR #$PR (base $BASE)"
-            gh workflow run "$wf" --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" \
+            GH_TOKEN="${DISPATCH_TOKEN:-$GH_TOKEN}" gh workflow run "$wf" --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" \
               -f "pr=$PR" -f "base=$BASE" -f "head_sha=$HEAD_SHA"
             dispatched+=("$wf")
           done

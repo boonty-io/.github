@@ -194,6 +194,30 @@ Not covered here, per consumer:
 - Vercel previews and deploys are the project's `ignoreCommand` (ai-config
   shared/42, "Not a hook", call site 1), which this repository does not run.
 
+### Opt-in: suites chained on a dispatched one (`workflow_run`)
+
+GitHub raises no `workflow_run` event for a run started with the job's
+`GITHUB_TOKEN`. A suite that starts `on: workflow_run` of a dispatched suite
+(the device tests after "Android Mobile Tests") therefore never runs when the
+dispatch came from `ci-request.yml` (boonty-io/.github#74). A caller that has
+such a chain passes a GitHub App installed on its repository with Actions read
+and write:
+
+```yaml
+  request:
+    uses: boonty-io/.github/.github/workflows/ci-request.yml@<sha> # main
+    secrets:
+      dispatch-app-client-id: ${{ secrets.<APP>_CLIENT_ID }}
+      dispatch-app-private-key: ${{ secrets.<APP>_PRIVATE_KEY }}
+```
+
+The App token is minted only for a request that dispatches, is scoped to the
+calling repository and to `actions: write`, and is used by `gh workflow run`
+alone: reading earlier runs and commenting on the PR keep `GITHUB_TOKEN`
+(`test/ci-request-dispatch.test.sh`). A caller that passes neither secret
+dispatches with `GITHUB_TOKEN`, as before. Pass both: the private key alone
+turns the step on, and minting then fails for want of the client ID.
+
 ### Prefilter: non-requests bill nothing
 
 Every label, every PR comment and every issue comment starts a `ci-request` run. Without a job
