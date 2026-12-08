@@ -96,7 +96,9 @@ jobs:
       pull-requests: write  # consume the label
     env:
       # `secrets` cannot be read in a step's `if:`, so the App step checks this instead.
-      HAS_DISPATCH_APP: ${{ secrets.dispatch-app-private-key != '' }}
+      # Either secret turns it on: half a configuration then fails at minting instead of
+      # silently keeping GITHUB_TOKEN.
+      HAS_DISPATCH_APP: ${{ secrets.dispatch-app-client-id != '' || secrets.dispatch-app-private-key != '' }}
     outputs:
       go: ${{ steps.decide.outputs.go }}
       pr: ${{ steps.decide.outputs.pr }}
@@ -247,7 +249,7 @@ jobs:
           set -euo pipefail
           if [ "${HAS_DISPATCH_APP:-false}" = "true" ] && [ -z "$DISPATCH_TOKEN" ]; then
             # Falling back to GITHUB_TOKEN would dispatch fine and start no chained suite.
-            echo "::error title=ci-request::dispatch-app-private-key was passed but no App token was minted: not dispatching with GITHUB_TOKEN"
+            echo "::error title=ci-request::a dispatch App secret was passed but no App token was minted: not dispatching with GITHUB_TOKEN"
             exit 1
           fi
           narrowed=false
