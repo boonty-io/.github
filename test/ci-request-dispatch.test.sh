@@ -24,9 +24,10 @@ mkdir -p "$work/bin"
 cat > "$work/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "api "*) wf="$(printf '%s' "$2" | sed -n 's#.*/actions/workflows/\([^/]*\)/runs.*#\1#p')"
+  "api "*) echo "api-token $GH_TOKEN" >> "$GH_LOG"
+           wf="$(printf '%s' "$2" | sed -n 's#.*/actions/workflows/\([^/]*\)/runs.*#\1#p')"
            [ -r "$RUNS_DIR/$wf.json" ] || exit 1; cat "$RUNS_DIR/$wf.json" ;;
-  "workflow run") echo "dispatch $3" >> "$GH_LOG" ;;
+  "workflow run") echo "dispatch $3" >> "$GH_LOG"; echo "token $3 $GH_TOKEN" >> "$GH_LOG" ;;
   "pr comment") while [ $# -gt 0 ]; do [ "$1" = --body-file ] && { echo "comment"; cat "$2"; } >> "$GH_LOG"; shift; done ;;
   *) echo "unexpected gh $*" >> "$GH_LOG"; exit 3 ;;
 esac
@@ -39,7 +40,7 @@ run_case() {
   cp "$root/scripts/ci-request-already-ran.sh" "$d/ws/scripts/"
   [ "$3" = - ] || cp "$here/fixtures/runs/$3" "$d/runs/a.yml.json"
   [ "$4" = - ] || cp "$here/fixtures/runs/$4" "$d/runs/b.yml.json"
-  (cd "$d/ws" && env PATH="$work/bin:$PATH" RUNS_DIR="$d/runs" GH_LOG="$d/log" GITHUB_REPOSITORY=o/r \
+  (cd "$d/ws" && env PATH="$work/bin:$PATH" GH_TOKEN=job DISPATCH_TOKEN="${DTOKEN:-}" RUNS_DIR="$d/runs" GH_LOG="$d/log" GITHUB_REPOSITORY=o/r \
     PR=9 HEAD_REF=feat/x HEAD_SHA=abcdef1234567 BASE=main DEFAULT_WORKFLOWS="${DEFAULTS:-a.yml,b.yml}" OVERRIDE_WORKFLOWS= GITHUB_OUTPUT="$d/ghout" \
     FORCE="$2" COMMAND=/ci ONLY="${ONLY:-}" AI_CONFIG_ONLY_WORKFLOWS="${AOW:-}" bash -e "$work/step.sh" >"$d/out" 2>&1) || echo "exit $?" >> "$d/log"
   LOG="$(cat "$d/log")"; OUT="$(cat "$d/ghout")"
@@ -83,6 +84,18 @@ for w in dependency-review.yml trivy.yml snyk.yml sast.yml osv-scanner.yml sonar
 done
 DEFAULTS=$V ONLY=true AOW=ai-config-verify.yml,c.yml run_case not-listed false none.json none.json
 if hasnt dispatch && grep -q "not one of the dispatchable" "$work/not-listed/out" && ! sha_out; then ok "subset names an unlisted workflow: refused, nothing dispatched"; else ko "not-listed: $LOG"; fi
+
+# Dispatches made with the job's GITHUB_TOKEN raise no workflow_run, so a suite
+# chained on one (the device suite) never starts (boonty-io/.github#74). With the
+# caller's App, `gh workflow run` alone uses its token; reads and comments keep
+# the job token.
+DTOKEN=app run_case app-token false passed.json none.json
+if has 'token b.yml app' && hasnt 'token b.yml job' && has 'api-token job' && hasnt 'api-token app' && has comment; then
+  ok "App token: dispatch uses it, API reads and the comment keep the job token"; else ko "app-token: $LOG"; fi
+run_case no-app-token false none.json none.json
+if has 'token a.yml job' && has 'token b.yml job'; then ok "no App: dispatch falls back to the job token"; else ko "no-app-token: $LOG"; fi
+if python3 "$here/ci-request-app-step.py" "$root/.github/workflows/ci-request.yml"; then
+  ok "App step: actions:write only, this repo only, optional secrets, job token kept for the rest"; else ko "App step shape"; fi
 
 echo; echo "$((n - fail))/$n passed"
 [ "$fail" -eq 0 ]
