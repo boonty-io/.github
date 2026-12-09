@@ -140,6 +140,8 @@ workflow_run pull_request startup_failure boonty-io/.github 37 skip
 workflow_run pull_request success someone/.github 37 skip
 workflow_run pull_request success boonty-io/.github - skip
 workflow_run push success boonty-io/.github - skip
+workflow_run push success boonty-io/.github 37 skip
+workflow_run merge_group success boonty-io/.github 37 skip
 workflow_run merge_group success boonty-io/.github - skip
 schedule - - - - run
 push - - - - run
