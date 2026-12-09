@@ -11,8 +11,9 @@
 #                  comes from merge-group-target.sh beside this file, and its head from
 #                  `gh api repos/<REPO>/pulls/<n>` (read-only token in GH_TOKEN).
 #
-# Exit 0: allowed, or the base is not main (a notice). Exit 1: refused,
-# with an ::error:: naming the head and what is allowed, or an input that cannot be read.
+# Exit 0: allowed, or the base is not main (a notice). Exit 1: refused with an ::error::
+# that says why (and, for a disallowed branch, names it and what is allowed), or an input
+# that cannot be read.
 # Tested by test/base-guard.test.sh.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

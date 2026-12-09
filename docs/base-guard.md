@@ -20,8 +20,10 @@ PR retargeted to `main`) and on `merge_group` `checks_requested`. On `merge_grou
 ref (`gh-readonly-queue/main/pr-<n>-<sha>`, read by `scripts/merge-group-target.sh`) names the
 one PR the entry adds; the guard reads that PR's head.
 
-Make `base-guard` a required context in `rulesets/repos/<repo>.json` only after the caller is
-on `main`, or the queue waits on a context that never reports.
+A called workflow reports as `<caller job> / <called job>`, so the template's caller reports
+`base-guard / base-guard` (as `coauthor / coauthor-check` and `docs-impact / check` do). Make
+that a required context in `rulesets/repos/<repo>.json` only after the caller is on `main`, or
+the queue waits on a context that never reports.
 
 ## Callers
 

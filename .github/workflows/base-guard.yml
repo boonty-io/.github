@@ -7,8 +7,9 @@
 # `pull_request` opened, edited, synchronize and reopened (`edited` re-runs it when a PR
 # is retargeted to main), and on `merge_group` checks_requested, so a merge-queue main
 # can require it. A PR into any other base passes with a notice, so one caller covers
-# every PR. Making `base-guard` a required context is a per-repo rulesets change, made
-# only once that repo's caller is on main (docs/base-guard.md).
+# every PR. A called workflow reports as `<caller job> / <called job>`, so the template's
+# caller reports `base-guard / base-guard`. Requiring that context is a per-repo
+# rulesets change, made only once that repo's caller is on main (docs/base-guard.md).
 #
 # What it stops: a PR into main from a feature branch, by mistake. Not a determined
 # author: a pull_request run uses the PR's own copy of the caller, which the PR can
