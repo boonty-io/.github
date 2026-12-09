@@ -58,9 +58,12 @@ permissions:
   contents: read
 
 # One group per PR, one for applies, one for main's plans: a plan queued
-# behind an apply that waits for its reviewer never supersedes it.
+# behind an apply that waits for its reviewer never supersedes it. A
+# workflow_run that lists no PR (ci's push and merge_group runs, which the
+# job guard skips) gets a group of its own, so it never displaces a queued
+# plan or apply.
 concurrency:
-  group: rulesets-${{ github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[0].number || ((github.event_name == 'push' || inputs.mode == 'apply') && 'apply' || 'plan') }}
+  group: rulesets-${{ github.event_name == 'workflow_run' && (github.event.workflow_run.pull_requests[0].number || github.run_id) || ((github.event_name == 'push' || inputs.mode == 'apply') && 'apply' || 'plan') }}
   cancel-in-progress: false
 
 jobs:
@@ -181,7 +184,8 @@ jobs:
 
   # The plan's result as commit status `rulesets/plan` on the PR head it
   # planned. No secret, no environment, no checkout: only this job can write
-  # statuses, and it reads nothing from the PR.
+  # statuses, and it reads nothing from the PR. No retry: if the post fails,
+  # this job fails and the PR shows no status; no ruleset requires it.
   report:
     needs: rulesets
     if: always() && github.event_name == 'workflow_run' && (needs.rulesets.result == 'success' || needs.rulesets.result == 'failure')
