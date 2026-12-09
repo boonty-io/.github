@@ -104,6 +104,14 @@ PY
   then ok "no \${{ }} inside run:"; else ko "\${{ }} inside a run: block"; fi
   perms="$(awk '/^    permissions:/{p=1;next} p&&/^      [a-z-]+:/{print $1 $2} p&&!/^      /{p=0}' "$wf" | sort | tr '\n' ' ')"
   [ "$perms" = "contents:read pull-requests:read " ] && ok "job permissions: contents read, pull-requests read" || ko "job permissions: $perms"
+  # a caller that omits runs_on (the template does) must still get a runner
+  if python3 - "$wf" <<'PY'
+import json, re, sys
+m = re.search(r"\n      runs_on:\n(?:        .*\n)*?        default: '(.*)'\n", open(sys.argv[1]).read())
+v = json.loads(m.group(1)) if m else None
+sys.exit(0 if isinstance(v, (str, list)) and v else 1)
+PY
+  then ok "runs_on defaults to a runner label in JSON"; else ko "runs_on has no JSON default"; fi
   grep -q '^permissions: {}' "$wf" && ok "workflow-level permissions: {}" || ko "workflow-level permissions not empty"
   for f in scripts/base-guard.sh scripts/merge-group-target.sh; do
     grep -qF "            $f" "$wf" && ok "sparse-checks out $f" || ko "does not check out $f"

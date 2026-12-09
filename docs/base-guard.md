@@ -30,7 +30,7 @@ on `main`, or the queue waits on a context that never reports.
 | api-core | staging | |
 | api-pos | staging | |
 | api-webapp | staging | |
-| webapp-admin | staging | Dependabot security PRs target main today |
+| webapp-admin | staging | Dependabot PRs targeted main in the 90-day survey |
 | webapp-business | staging | |
 | webapp-core | staging | |
 | pos-app-android | develop | |
