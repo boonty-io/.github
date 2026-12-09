@@ -1,0 +1,78 @@
+# base-guard — fail a pull request into main unless its head is the repo's delivery
+# branch (staging; develop for pos-app-android) or hotfix/<name>, and a branch of this
+# repository.
+#
+# Reusable (`workflow_call`). A repository whose main is fed by a delivery branch calls
+# it from a short `.github/workflows/base-guard.yml` (templates/base-guard.yml) on
+# `pull_request` opened, edited, synchronize and reopened (`edited` re-runs it when a PR
+# is retargeted to main), and on `merge_group` checks_requested, so a merge-queue main
+# can require it. A PR into any other base passes with a notice, so one caller covers
+# every PR. Making `base-guard` a required context is a per-repo rulesets change, made
+# only once that repo's caller is on main (docs/base-guard.md).
+#
+# What it stops: a PR into main from a feature branch, by mistake. Not a determined
+# author: a pull_request run uses the PR's own copy of the caller, which the PR can
+# change. A ruleset "required workflows" rule is the enforcing follow-up.
+#
+# Trust. No secret, no checkout of the caller. The token reads contents and pull
+# requests only (the caller must grant both). On merge_group, the queue entry's PR is
+# read from the API. Values reach the script through `env:`, never through `${{ }}` in a
+# `run:`. Never the privileged PR trigger: this repository is public and GitHub's default
+# policy blocks it there (#79), and the guard needs nothing it would give.
+name: base-guard
+
+on:
+  workflow_call:
+    inputs:
+      delivery_branch:
+        description: The branch that feeds main (staging, or develop for pos-app-android).
+        required: false
+        default: staging
+        type: string
+      runs_on:
+        description: Runner label (a JSON string or array), e.g. '"ubuntu-latest"' or '["self-hosted","deskmini"]'.
+        required: false
+        default: '"ubuntu-latest"'
+        type: string
+
+permissions: {}
+
+jobs:
+  guard:
+    name: base-guard
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Fail when this workflow cannot see its own commit
+        if: job.workflow_sha == ''
+        run: |
+          echo "::error::job.workflow_sha is empty, so this workflow cannot check out its own commit of boonty-io/.github"
+          exit 1
+
+      - name: Check out the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: boonty-io/.github
+          ref: ${{ job.workflow_sha }}
+          path: .boonty-github
+          sparse-checkout: |
+            scripts/base-guard.sh
+            scripts/merge-group-target.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check the pull request's head
+        env:
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          DELIVERY_BRANCH: ${{ inputs.delivery_branch }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          MG_HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          MG_BASE_REF: ${{ github.event.merge_group.base_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .boonty-github/scripts/base-guard.sh

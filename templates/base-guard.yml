@@ -1,0 +1,25 @@
+# Base guard — copy into <repo>/.github/workflows/base-guard.yml in a repo whose main is
+# fed by a delivery branch. See boonty-io/.github .github/workflows/base-guard.yml and
+# docs/base-guard.md. Replace <sha> with the boonty-io/.github main commit to pin
+# (docs/on-demand-ci.md, "Pinning"); set delivery_branch to develop in pos-app-android.
+name: base-guard
+
+on:
+  pull_request:
+    # edited: a PR retargeted to main is checked again.
+    types: [opened, edited, synchronize, reopened]
+  # A required context on a merge-queue branch must report on the queue's own
+  # commit, which no pull_request run does.
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+jobs:
+  base-guard:
+    uses: boonty-io/.github/.github/workflows/base-guard.yml@<sha> # main
+    with:
+      delivery_branch: staging
+    permissions:
+      contents: read
+      pull-requests: read
