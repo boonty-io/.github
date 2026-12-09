@@ -134,6 +134,9 @@ if [ -z "$guard" ]; then ko "no job guard in $wf"; else
 workflow_run pull_request success boonty-io/.github 37 run
 workflow_run pull_request failure boonty-io/.github 37 run
 workflow_run pull_request cancelled boonty-io/.github 37 skip
+workflow_run pull_request skipped boonty-io/.github 37 skip
+workflow_run pull_request neutral boonty-io/.github 37 skip
+workflow_run pull_request startup_failure boonty-io/.github 37 skip
 workflow_run pull_request success someone/.github 37 skip
 workflow_run pull_request success boonty-io/.github - skip
 workflow_run push success boonty-io/.github - skip
@@ -154,6 +157,29 @@ rep="$(job report)"; plan_job="$(job rulesets)"
 if [ -n "$rep" ] && grep -qE '^ +statuses: write' <<<"$rep" && ! grep -q 'secrets\.' <<<"$rep" && ! grep -q 'actions/checkout' <<<"$rep" && ! grep -q 'environment:' <<<"$rep"
 then ok "report job writes statuses with no secret, environment or checkout"; else ko "report job missing, or it has a secret, environment or checkout, or no statuses: write"; fi
 if grep -q 'statuses: write' <<<"$plan_job"; then ko "the plan job can write statuses"; else ok "the plan job cannot write statuses"; fi
+# The report job runs only after a plan that ran: never after a skipped
+# (fork, cancelled ci) or cancelled plan, and never outside workflow_run.
+rif="$(sed -nE 's/^    if: (.*)$/\1/p' <<<"$rep" | head -n1)"
+while read -r ev res want; do
+  got="$(python3 -I - "$rif" "$ev" "$res" <<'PY'
+import re, sys
+e, ev, res = sys.argv[1:]
+if not re.fullmatch(r"[\s()=!|&'\w.]+", e): sys.exit("unsupported expression: " + e)
+py = e.replace("always()", "True").replace("&&", " and ").replace("||", " or ")
+py = py.replace("github.event_name", repr(ev)).replace("needs.rulesets.result", repr(res))
+if re.search(r"[A-Za-z_]\w*\.\w", re.sub(r"'[^']*'", "", py)): sys.exit("unknown context in: " + e)
+print("run" if eval(py, {"__builtins__": {}}) else "skip")
+PY
+)"
+  if [ "$got" = "$want" ]; then ok "report $ev/$res: $got"; else ko "report $ev/$res: got '$got', want '$want'"; fi
+done <<'TABLE'
+workflow_run success run
+workflow_run failure run
+workflow_run skipped skip
+workflow_run cancelled skip
+schedule success skip
+push success skip
+TABLE
 if grep -q 'rulesets/plan' <<<"$rep"; then ok "report posts the rulesets/plan context"; else ko "report does not post rulesets/plan"; fi
 
 # The environment comparison runs on plans only; apply never touches them.
