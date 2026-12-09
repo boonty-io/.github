@@ -126,10 +126,17 @@ whose other fields match stays undetected until such an apply.
    creates a missing environment on first use, with no secrets and no
    branch policy, and every plan then fails.
 
-   PR plans still run with `main` as their ref: they use
-   `pull_request_target`, which runs `main`'s workflow and scripts and takes
-   only the PR's `rulesets/repos/*.json` and `rulesets/environments/*.json`
-   as data. A workflow edited on a branch cannot reach either key.
+   PR plans still run with `main` as their ref: they run on `workflow_run`
+   when the PR's `ci` run completes, which runs `main`'s workflow and scripts
+   and takes only the PR's `rulesets/repos/*.json` and
+   `rulesets/environments/*.json` as data. A workflow edited on a branch
+   cannot reach either key. Not `pull_request_target`: GitHub's default
+   Actions policy blocks it in public repositories (enforced from 2026-12-02),
+   and this repository is public. Every same-repo PR is planned (no path
+   filter), and the result shows on the PR as commit status `rulesets/plan`,
+   linking to the run, not as a check: a `workflow_run` run is listed under
+   `main`. A `workflow_run` workflow only runs from `main`, so a change to
+   this path is first exercised after it merges.
 6. Run the `rulesets` workflow by hand in `plan` mode. It must report every
    ruleset and both environments `unchanged`.
 

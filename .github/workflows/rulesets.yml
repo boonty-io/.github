@@ -1,8 +1,9 @@
 # Repository rulesets as code: rulesets/repos/<repo>.json is the desired state
 # of each repository's own rulesets (docs/rulesets.md).
 #
-#   pull_request_target touching them → plan: the PR's files against live,
-#                                        in the job summary
+#   a same-repo PR (workflow_run, after → plan: the PR's files against live,
+#   its `ci` run succeeded or failed)      in the job summary, and commit
+#                                        status `rulesets/plan` on its head
 #   push to main touching them         → apply: create / update to match
 #                                        (never deletes); .github's own
 #                                        is held, exit 3 (docs/rulesets.md)
@@ -21,16 +22,24 @@
 # token is shown no bypass actors, so every plan leaves them out
 # (RULESETS_SKIP_BYPASS=1) and says so; apply still compares them.
 #
-# A PR is planned with pull_request_target: this workflow and its scripts come
-# from `main`, and only the PR's rulesets/repos/*.json and
-# rulesets/environments/*.json are taken from its head, as data that jq
-# parses. Both environments are restricted to `main`, so a workflow edited on
-# a branch cannot reach either key.
+# A PR is planned on workflow_run, when its `ci` run completes. GitHub blocks
+# pull_request_target by default in public repositories, as this one is
+# (docs/rulesets.md). A workflow_run run takes this workflow from `main`, has
+# `main` as its ref, and its checkout (no `ref:`) is `main`'s tip, so the
+# scripts come from `main` and only the PR's rulesets/repos/*.json and
+# rulesets/environments/*.json are taken from its head
+# (`workflow_run.head_sha`), as data that jq parses. Both environments are
+# restricted to `main`, so a workflow edited on a branch cannot reach either
+# key. Every same-repo PR is planned (workflow_run has no path filter). The
+# `report` job, with no secret and no checkout, posts the result as commit
+# status `rulesets/plan` on that head, because a workflow_run run is listed
+# under `main`, not on the PR.
 name: rulesets
 
 on:
-  pull_request_target:
-    paths: ['rulesets/repos/**', 'rulesets/environments/**', 'scripts/rulesets.sh', 'scripts/environments.sh', '.github/workflows/rulesets.yml']
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
   push:
     branches: [main]
     paths: ['rulesets/repos/**', 'scripts/rulesets.sh', '.github/workflows/rulesets.yml']
@@ -49,18 +58,26 @@ permissions:
   contents: read
 
 # One group per PR, one for applies, one for main's plans: a plan queued
-# behind an apply that waits for its reviewer never supersedes it.
+# behind an apply that waits for its reviewer never supersedes it. A
+# workflow_run that lists no PR (ci's push and merge_group runs, which the
+# job guard skips) gets a group of its own, so it never displaces a queued
+# plan or apply.
 concurrency:
-  group: rulesets-${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || ((github.event_name == 'push' || inputs.mode == 'apply') && 'apply' || 'plan') }}
+  group: rulesets-${{ github.event_name == 'workflow_run' && (github.event.workflow_run.pull_requests[0].number || github.run_id) || ((github.event_name == 'push' || inputs.mode == 'apply') && 'apply' || 'plan') }}
   cancel-in-progress: false
 
 jobs:
   rulesets:
     name: rulesets ${{ (github.event_name == 'push' || inputs.mode == 'apply') && 'apply' || 'plan' }}
-    # Fork PRs are not planned: they are planned once a branch here carries
-    # them. Apply only ever runs from main.
+    # Only a same-repo PR's `ci` run that succeeded or failed is planned: not
+    # a fork (planned once a branch here carries it), not ci's merge_group or
+    # push runs, not a cancelled run (a newer push brings its own). Apply
+    # only ever runs from main.
     if: >-
-      (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
+      (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'pull_request'
+      && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.pull_requests[0].number))
       && (github.event_name != 'workflow_dispatch' || inputs.mode != 'apply' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -78,9 +95,9 @@ jobs:
       # runs. A head without either directory fails: planning it against
       # main's files would report no change for a PR that deletes them.
       - name: Take the PR's ruleset and environment files
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'workflow_run'
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           git fetch --no-tags --depth=1 origin "$HEAD_SHA"
@@ -122,7 +139,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           # plan: 2 = drift. On a PR that is the change under review, not an
           # error; on the schedule it means live rulesets were edited by hand.
-          if [ "$rc" -eq 2 ] && [ "$GITHUB_EVENT_NAME" = pull_request_target ]; then
+          if [ "$rc" -eq 2 ] && [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
             echo "::notice title=rulesets::this PR changes live rulesets; they are applied when it merges, except .github's own, which an owner applies by hand (docs/rulesets.md)"
             exit 0
           fi
@@ -156,7 +173,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           # 2 = drift. Nothing applies environments: an owner changes them in
           # Settings (docs/rulesets.md), then the file must match.
-          if [ "$rc" -eq 2 ] && [ "$GITHUB_EVENT_NAME" = pull_request_target ]; then
+          if [ "$rc" -eq 2 ] && [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
             echo "::notice title=environments::this PR changes environment protection; an owner must make the same change in Settings"
             exit 0
           fi
@@ -164,3 +181,29 @@ jobs:
             echo "::error title=environments::live environments drifted from rulesets/environments; an owner must restore them, or update the file"
           fi
           exit "$rc"
+
+  # The plan's result as commit status `rulesets/plan` on the PR head it
+  # planned. No secret, no environment, no checkout: only this job can write
+  # statuses, and it reads nothing from the PR. No retry: if the post fails,
+  # this job fails and the PR shows no status; no ruleset requires it.
+  report:
+    needs: rulesets
+    if: always() && github.event_name == 'workflow_run' && (needs.rulesets.result == 'success' || needs.rulesets.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Post rulesets/plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RESULT: ${{ needs.rulesets.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$RESULT" = success ]; then state=success; desc="plan ran; see the run summary"
+          else state=failure; desc="plan failed; see the run"; fi
+          gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state="$state" \
+            -f context=rulesets/plan -f description="$desc" -f target_url="$RUN_URL" > /dev/null
