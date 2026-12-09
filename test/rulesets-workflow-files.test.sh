@@ -8,7 +8,8 @@
 #    `rulesets` environment (the write key); every plan uses `rulesets-plan`.
 #  - PR plans run on workflow_run (after `ci`), never on pull_request_target,
 #    which GitHub blocks by default in public repositories: only same-repo
-#    pull_request runs that were not cancelled are planned, no checkout takes
+#    pull_request runs that concluded success or failure are planned, a
+#    workflow_run that lists no PR gets a concurrency group of its own, no checkout takes
 #    a ref or another repository, and only the secret-less `report` job may
 #    write the `rulesets/plan` commit status.
 # Run: test/rulesets-workflow-files.test.sh
@@ -46,7 +47,9 @@ import re, sys
 e, event, mode = sys.argv[1:]
 if not re.fullmatch(r"[\s()=|&'\w.\[\]-]+", e): sys.exit("unsupported expression: " + e)
 py = e.replace("&&", " and ").replace("||", " or ")
-py = py.replace("github.event.workflow_run.pull_requests[0].number", "'37'" if event == "workflow_run" else "''")
+pr = "'37'" if event == "workflow_run" else "''"
+if event == "workflow_run_nopr": event = "workflow_run"
+py = py.replace("github.event.workflow_run.pull_requests[0].number", pr).replace("github.run_id", "'9001'")
 py = py.replace("github.event_name", repr(event)).replace("inputs.mode", repr(mode))
 py = re.sub(r"secrets\.(\w+)", r"'\1'", py)
 if re.search(r"[A-Za-z_]\w*\.\w", re.sub(r"'[^']*'", "", py)): sys.exit("unknown context in: " + e)
@@ -83,6 +86,7 @@ done <<'TABLE'
 push - rulesets-apply
 workflow_dispatch apply rulesets-apply
 workflow_run - rulesets-37
+workflow_run_nopr - rulesets-9001
 schedule - rulesets-plan
 workflow_dispatch plan rulesets-plan
 TABLE
