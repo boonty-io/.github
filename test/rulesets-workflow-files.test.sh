@@ -6,6 +6,11 @@
 #  - per event, the job's environment, mode, App credentials, token
 #    permission and RULESETS_SKIP_BYPASS: only an apply may use the
 #    `rulesets` environment (the write key); every plan uses `rulesets-plan`.
+#  - PR plans run on workflow_run (after `ci`), never on pull_request_target,
+#    which GitHub blocks by default in public repositories: only same-repo
+#    pull_request runs that were not cancelled are planned, no checkout takes
+#    a ref or another repository, and only the secret-less `report` job may
+#    write the `rulesets/plan` commit status.
 # Run: test/rulesets-workflow-files.test.sh
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
@@ -39,9 +44,9 @@ value() {
   python3 -I - "$1" "$2" "$3" <<'PY'
 import re, sys
 e, event, mode = sys.argv[1:]
-if not re.fullmatch(r"[\s()=|&'\w.-]+", e): sys.exit("unsupported expression: " + e)
+if not re.fullmatch(r"[\s()=|&'\w.\[\]-]+", e): sys.exit("unsupported expression: " + e)
 py = e.replace("&&", " and ").replace("||", " or ")
-py = py.replace("github.event.pull_request.number", "'37'" if event == "pull_request_target" else "''")
+py = py.replace("github.event.workflow_run.pull_requests[0].number", "'37'" if event == "workflow_run" else "''")
 py = py.replace("github.event_name", repr(event)).replace("inputs.mode", repr(mode))
 py = re.sub(r"secrets\.(\w+)", r"'\1'", py)
 if re.search(r"[A-Za-z_]\w*\.\w", re.sub(r"'[^']*'", "", py)): sys.exit("unknown context in: " + e)
@@ -61,7 +66,7 @@ while read -r ev in_mode want; do
 done <<'TABLE'
 push - rulesets,apply,0,RULESETS_APP_ID,RULESETS_APP_PRIVATE_KEY,write
 workflow_dispatch apply rulesets,apply,0,RULESETS_APP_ID,RULESETS_APP_PRIVATE_KEY,write
-pull_request_target - rulesets-plan,plan,1,RULESETS_PLAN_APP_ID,RULESETS_PLAN_APP_PRIVATE_KEY,read
+workflow_run - rulesets-plan,plan,1,RULESETS_PLAN_APP_ID,RULESETS_PLAN_APP_PRIVATE_KEY,read
 schedule - rulesets-plan,plan,1,RULESETS_PLAN_APP_ID,RULESETS_PLAN_APP_PRIVATE_KEY,read
 workflow_dispatch plan rulesets-plan,plan,1,RULESETS_PLAN_APP_ID,RULESETS_PLAN_APP_PRIVATE_KEY,read
 TABLE
@@ -77,10 +82,79 @@ while read -r ev in_mode want; do
 done <<'TABLE'
 push - rulesets-apply
 workflow_dispatch apply rulesets-apply
-pull_request_target - rulesets-37
+workflow_run - rulesets-37
 schedule - rulesets-plan
 workflow_dispatch plan rulesets-plan
 TABLE
+
+# PR plans: workflow_run after `ci`, never pull_request_target (blocked by
+# GitHub's default policy in public repositories).
+on_block="$(sed -n '/^on:/,/^[a-z]/p' "$wf")"
+if grep -q 'pull_request_target' <<<"$on_block"; then ko "rulesets.yml is triggered by pull_request_target"
+else ok "rulesets.yml has no pull_request_target trigger"; fi
+if grep -qE '^  workflow_run:' <<<"$on_block" && grep -qE "workflows: \[ci\]" <<<"$on_block" && grep -qE 'types: \[completed\]' <<<"$on_block"
+then ok "rulesets.yml runs on workflow_run of ci, completed"; else ko "rulesets.yml has no workflow_run trigger on ci completed"; fi
+
+# The plan job's guard, evaluated against workflow_run payloads.
+guard="$(python3 -I - "$wf" <<'PY'
+import sys
+lines = open(sys.argv[1]).read().split("\n")
+i = next(n for n, l in enumerate(lines) if l == "  rulesets:")
+j = next(n for n in range(i, len(lines)) if lines[n].strip() == "if: >-")
+out = []
+for l in lines[j + 1:]:
+    if not l.startswith("      "): break
+    out.append(l.strip())
+print(" ".join(out))
+PY
+)"
+gval() { # gval <event> <wr_event> <conclusion> <head repo> <pr number or ''>
+  python3 -I - "$guard" "$@" <<'PY'
+import re, sys
+e, event, wev, concl, repo, pr = sys.argv[1:]
+ctx = {"github.event_name": event, "github.repository": "boonty-io/.github", "github.ref": "refs/heads/main",
+       "inputs.mode": "", "github.event.workflow_run.event": wev, "github.event.workflow_run.conclusion": concl,
+       "github.event.workflow_run.head_repository.full_name": repo,
+       "github.event.workflow_run.pull_requests[0].number": pr or None}
+def sub(m):
+    k = m.group(0)
+    if k not in ctx: sys.exit("unknown context in guard: " + k)
+    return repr(ctx[k])
+py = re.sub(r"(github|inputs)\.[\w.\[\]]+", sub, re.sub(r"'[^']*'", lambda m: m.group(0), e))
+py = py.replace("&&", " and ").replace("||", " or ")
+print("run" if eval(py, {"__builtins__": {}}) else "skip")
+PY
+}
+if [ -z "$guard" ]; then ko "no job guard in $wf"; else
+  while read -r ev wev concl repo pr want; do
+    [ "$pr" = - ] && pr=""
+    got="$(gval "$ev" "$wev" "$concl" "$repo" "$pr")"
+    if [ "$got" = "$want" ]; then ok "guard $ev/$wev/$concl/$repo/${pr:-no-pr}: $got"; else ko "guard $ev/$wev/$concl/$repo/${pr:-no-pr}: got '$got', want '$want'"; fi
+  done <<'TABLE'
+workflow_run pull_request success boonty-io/.github 37 run
+workflow_run pull_request failure boonty-io/.github 37 run
+workflow_run pull_request cancelled boonty-io/.github 37 skip
+workflow_run pull_request success someone/.github 37 skip
+workflow_run pull_request success boonty-io/.github - skip
+workflow_run push success boonty-io/.github - skip
+workflow_run merge_group success boonty-io/.github - skip
+schedule - - - - run
+push - - - - run
+TABLE
+fi
+
+# No checkout takes a ref or another repository: the PR head is only ever
+# fetched as data by the step tested below.
+if grep -A6 'uses: actions/checkout' "$wf" | grep -qE '^ +(ref|repository):'; then ko "a checkout in $wf takes a ref or repository"
+else ok "no checkout in $wf takes a ref or repository"; fi
+
+# Only the secret-less report job may write commit statuses.
+job() { awk -v j="  $1:" '$0==j{f=1;print;next} f&&/^  [a-z][a-z-]*:$/{exit} f' "$wf"; }
+rep="$(job report)"; plan_job="$(job rulesets)"
+if [ -n "$rep" ] && grep -qE '^ +statuses: write' <<<"$rep" && ! grep -q 'secrets\.' <<<"$rep" && ! grep -q 'actions/checkout' <<<"$rep" && ! grep -q 'environment:' <<<"$rep"
+then ok "report job writes statuses with no secret, environment or checkout"; else ko "report job missing, or it has a secret, environment or checkout, or no statuses: write"; fi
+if grep -q 'statuses: write' <<<"$plan_job"; then ko "the plan job can write statuses"; else ok "the plan job cannot write statuses"; fi
+if grep -q 'rulesets/plan' <<<"$rep"; then ok "report posts the rulesets/plan context"; else ko "report does not post rulesets/plan"; fi
 
 # The environment comparison runs on plans only; apply never touches them.
 if grep -B12 -E 'scripts/environments\.sh plan' "$wf" | grep -qE "^ +if: .*&& env\.MODE == 'plan'( \}\})?$"; then ok "environments are compared on plans only"
