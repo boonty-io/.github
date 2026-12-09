@@ -63,6 +63,7 @@ jobs:
       - run: test/gates-verify-resolve.test.sh
       - run: test/gates-verify-facts.test.sh
       - run: test/merge-group-target.test.sh
+      - run: test/base-guard.test.sh
       - run: test/gates-verify-post.test.sh
       - run: test/lean-diff-ok.test.sh
       - run: test/bump-reproduces.test.sh
