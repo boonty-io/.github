@@ -201,15 +201,20 @@ GitHub raises no `workflow_run` event for a run started with the job's
 (the device tests after "Android Mobile Tests") therefore never runs when the
 dispatch came from `ci-request.yml` (boonty-io/.github#74). A caller that has
 such a chain passes a GitHub App installed on its repository with Actions read
-and write:
+and write. The repository secrets are named `DISPATCH_APP_CLIENT_ID` and
+`DISPATCH_APP_PRIVATE_KEY` (pos-android-e2e_autotests, a dedicated App with
+Actions read and write only):
 
 ```yaml
   request:
     uses: boonty-io/.github/.github/workflows/ci-request.yml@<sha> # main
     secrets:
-      dispatch-app-client-id: ${{ secrets.<APP>_CLIENT_ID }}
-      dispatch-app-private-key: ${{ secrets.<APP>_PRIVATE_KEY }}
+      dispatch-app-client-id: ${{ secrets.DISPATCH_APP_CLIENT_ID }}
+      dispatch-app-private-key: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
 ```
+
+Map the two secrets by name. Never `secrets: inherit`: it would hand the
+reusable workflow every secret of the caller, not just these two.
 
 The App token is minted only for a request that dispatches, is scoped to the
 calling repository and to `actions: write`, and is used by `gh workflow run`
