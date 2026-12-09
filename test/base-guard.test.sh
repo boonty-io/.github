@@ -84,12 +84,20 @@ if [ -f "$wf" ]; then
   grep -qE '^    name: base-guard$' "$wf" && ok "job reports as base-guard" || ko "job name is not base-guard"
   if python3 - "$wf" <<'PY'
 import re, sys
-text = open(sys.argv[1]).read()
-# no ${{ }} inside a run: block
+# every run: step, inline or block, must hold no ${{ }}
+lines = open(sys.argv[1]).read().split("\n")
 bad = False
-for m in re.finditer(r"\n( +)run: \|?\n?((?:\1  .*\n|\n)*)|\n +run: (.*)\n", text):
-    body = m.group(2) or m.group(3) or ""
-    if "${{" in body:
+for i, line in enumerate(lines):
+    m = re.match(r"^( *)(?:- )?run:(.*)$", line)
+    if not m:
+        continue
+    body = [m.group(2)]
+    ind = len(m.group(1))
+    for nxt in lines[i + 1:]:
+        if nxt.strip() and len(nxt) - len(nxt.lstrip()) <= ind:
+            break
+        body.append(nxt)
+    if "${{" in "\n".join(body):
         bad = True
 sys.exit(1 if bad else 0)
 PY
