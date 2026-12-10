@@ -63,14 +63,36 @@ run 1 "a hotfix head with a newline" HEAD_REF=$'hotfix/x\n::notice::y'
 run 1 "a hotfix head with a space" HEAD_REF='hotfix/x y'
 run 1 "an unknown event" EVENT=push HEAD_REF=staging
 
+# Dependabot lane: a dependabot/* head passes only when GitHub says dependabot[bot]
+# opened the PR (a login cannot hold [ or ]); a branch merely named so is refused.
+D=dependabot/npm_and_yarn/fast-uri-3.0.2
+run 0 "Dependabot's own PR into main" HEAD_REF=$D PR_AUTHOR='dependabot[bot]'
+case "$LAST" in *"::warning::"*staging*) ok "a Dependabot PR is reminded to reach staging too" ;; *) ko "no warning: $LAST" ;; esac
+run 1 "a dependabot/* branch opened by a person (spoof)" HEAD_REF=$D PR_AUTHOR=amelie
+case "$LAST" in *"::error::"*"$D"*) ok "the spoof's error names the head" ;; *) ko "spoof error text: $LAST" ;; esac
+run 1 "a dependabot/* branch with no author" HEAD_REF=$D PR_AUTHOR=
+run 1 "a dependabot/* branch with no author variable" HEAD_REF=$D
+run 1 "author dependabot without [bot]" HEAD_REF=$D PR_AUTHOR=dependabot
+run 1 "author Dependabot[bot] (case)" HEAD_REF=$D PR_AUTHOR='Dependabot[bot]'
+run 1 "author dependabot[bot]x" HEAD_REF=$D PR_AUTHOR='dependabot[bot]x'
+run 1 "dependabot/ alone" HEAD_REF=dependabot/ PR_AUTHOR='dependabot[bot]'
+run 1 "a fork's dependabot/* even from dependabot[bot]" HEAD_REF=$D HEAD_REPO=someone/api-core PR_AUTHOR='dependabot[bot]'
+run 1 "feat/x from dependabot[bot]" HEAD_REF=feat/x PR_AUTHOR='dependabot[bot]'
+
 # --- merge_group --------------------------------------------------------------------
 mg() { run "$@" EVENT=merge_group MG_HEAD_REF="refs/heads/gh-readonly-queue/main/pr-42-$S" MG_BASE_REF=refs/heads/main BASE_REF= HEAD_REF= HEAD_REPO=; }
 : >"$stub/log"
-STUB_PR=$'staging\tboonty-io/api-core' mg 0 "queue entry for a PR from staging"
-if grep -qx 'api repos/boonty-io/api-core/pulls/42 --jq \[.head.ref, .head.repo.full_name // ""\] | @tsv' "$stub/log"; then ok "reads PR 42 of this repo"; else ko "gh argv: $(cat "$stub/log")"; fi
-STUB_PR=$'feat/x\tboonty-io/api-core' mg 1 "queue entry for a PR from feat/x"
-STUB_PR=$'staging\tsomeone/api-core' mg 1 "queue entry for a fork's staging"
-STUB_PR=$'staging\t' mg 1 "queue entry whose head repo was deleted (null)"
+STUB_PR=$'staging\nboonty-io/api-core\namelie' mg 0 "queue entry for a PR from staging"
+if grep -qx 'api repos/boonty-io/api-core/pulls/42 --jq .head.ref, (.head.repo.full_name // ""), (.user.login // "")' "$stub/log"; then ok "reads PR 42 of this repo, with its author"; else ko "gh argv: $(cat "$stub/log")"; fi
+STUB_PR=$'dependabot/npm_and_yarn/x\nboonty-io/api-core\ndependabot[bot]' mg 0 "queue entry for Dependabot's own PR"
+STUB_PR=$'dependabot/npm_and_yarn/x\nboonty-io/api-core\namelie' mg 1 "queue entry for a dependabot/* branch a person opened"
+STUB_PR=$'dependabot/npm_and_yarn/x\nboonty-io/api-core\n' mg 1 "queue entry for a dependabot/* branch with no author"
+STUB_PR=$'dependabot/npm_and_yarn/x\nboonty-io/api-core\namelie' mg 1 "queue path ignores a PR_AUTHOR in the env" PR_AUTHOR='dependabot[bot]'
+STUB_PR=$'dependabot/npm_and_yarn/x\n\ndependabot[bot]' mg 1 "queue entry whose head repo was deleted, from dependabot[bot]"
+case "$LAST" in *"branch of 'unknown'"*) ok "a deleted head repo stays empty, not shifted" ;; *) ko "deleted head repo text: $LAST" ;; esac
+STUB_PR=$'feat/x\nboonty-io/api-core\namelie' mg 1 "queue entry for a PR from feat/x"
+STUB_PR=$'staging\nsomeone/api-core\namelie' mg 1 "queue entry for a fork's staging"
+STUB_PR=$'staging\n\namelie' mg 1 "queue entry whose head repo was deleted (null)"
 STUB_PR=$'staging\tboonty-io/api-core' STUB_FAIL=1 mg 1 "queue entry whose PR cannot be read"
 case "$LAST" in *"could not read pull request #42"*) ok "says the PR could not be read" ;; *) ko "unreadable PR text: $LAST" ;; esac
 STUB_PR=$'staging\tboonty-io/api-core' run 1 "a malformed queue ref" EVENT=merge_group MG_HEAD_REF=refs/heads/feat/x MG_BASE_REF=refs/heads/main
@@ -113,6 +135,7 @@ sys.exit(0 if isinstance(v, (str, list)) and v else 1)
 PY
   then ok "runs_on defaults to a runner label in JSON"; else ko "runs_on has no JSON default"; fi
   grep -q '^permissions: {}' "$wf" && ok "workflow-level permissions: {}" || ko "workflow-level permissions not empty"
+  grep -qF 'PR_AUTHOR: ${{ github.event.pull_request.user.login }}' "$wf" && ok "passes the PR author from the event" || ko "PR_AUTHOR is not set from pull_request.user.login"
   for f in scripts/base-guard.sh scripts/merge-group-target.sh; do
     grep -qF "            $f" "$wf" && ok "sparse-checks out $f" || ko "does not check out $f"
   done

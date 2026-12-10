@@ -1,6 +1,6 @@
 # base-guard — fail a pull request into main unless its head is the repo's delivery
-# branch (staging; develop for pos-app-android) or hotfix/<name>, and a branch of this
-# repository.
+# branch (staging; develop for pos-app-android), hotfix/<name>, or dependabot/<name>
+# opened by dependabot[bot], and a branch of this repository.
 #
 # Reusable (`workflow_call`). A repository whose main is fed by a delivery branch calls
 # it from a short `.github/workflows/base-guard.yml` (templates/base-guard.yml) on
@@ -73,6 +73,8 @@ jobs:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          # The PR's author (set by GitHub), not github.actor (whoever triggered the run).
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           MG_HEAD_REF: ${{ github.event.merge_group.head_ref }}
           MG_BASE_REF: ${{ github.event.merge_group.base_ref }}
           GH_TOKEN: ${{ github.token }}
