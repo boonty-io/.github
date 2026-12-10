@@ -6,7 +6,8 @@
 #    requires `gates/verified`, no ruleset naming refs/heads/main requires it,
 #    so a delivery PR (staging→main, develop→main) is not blocked. A
 #    ~DEFAULT_BRANCH include is not checked.
-#  - api-pos staging requires it.
+#  - the staging rulesets of api-pos, api-webapp, api-core, webapp-admin,
+#    webapp-business and webapp-core require it.
 # Run: test/rulesets-files.test.sh
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
@@ -49,8 +50,10 @@ for f in "${files[@]}"; do
   fi
 done
 
-if checks rulesets/repos/api-pos.json refs/heads/staging | grep -qx 'gates/verified 15368'; then ok "api-pos staging requires gates/verified"
-else ko "api-pos staging does not require gates/verified"; fi
+for r in api-pos api-webapp api-core webapp-admin webapp-business webapp-core; do
+  if checks "rulesets/repos/$r.json" refs/heads/staging | grep -qx 'gates/verified 15368'; then ok "$r staging requires gates/verified"
+  else ko "$r staging does not require gates/verified pinned to 15368"; fi
+done
 
 # coauthor-check (docs/coauthor-check.md): required on the pilots' staging,
 # pinned to GitHub Actions, and never on a ruleset reaching main (main_checks), whose
