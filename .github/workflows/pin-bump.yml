@@ -133,9 +133,9 @@ jobs:
 
           rc=0; out="$(../shared/scripts/pin-bump.sh . "$NEW_SHA" ../shared 2>&1)" || rc=$?
           echo "$out"
-          # Exit 3: the base already pins NEW_SHA. There is nothing to commit,
-          # but an open bump PR the base has overtaken is closed below
-          # (pin-bump-plan.sh, action close).
+          # Exit 3: the base already pins NEW_SHA, the head of main. Any open
+          # bump PR targets NEW_SHA or an older commit, so it is overtaken (or
+          # at best equal) and is closed below (pin-bump-plan.sh, action close).
           CURRENT=false
           case "$rc" in
             0) ;;
@@ -180,9 +180,11 @@ jobs:
                 echo "DRY RUN: would close PR #${OPEN_PR}: $(jq -r .reason <<<"$PLAN")"
                 echo "outcome=dry-run" >> "$GITHUB_OUTPUT"; exit 0
               fi
-              gh api --method POST "repos/${OWNER}/${CONSUMER}/issues/${OPEN_PR}/comments" \
-                -f body="Closed by [pin-bump](${RUN_URL}): \`${BASE_BRANCH}\` already pins boonty-io/.github \`${NEW_SHA}\`, so this bump is no longer needed. The next bump reuses this branch." >/dev/null
+              # Close first: a failed close posts no comment, so the next run
+              # does not repeat one.
               gh api --method PATCH "repos/${OWNER}/${CONSUMER}/pulls/${OPEN_PR}" -f state=closed >/dev/null
+              gh api --method POST "repos/${OWNER}/${CONSUMER}/issues/${OPEN_PR}/comments" \
+                -f body="Closed by [pin-bump](${RUN_URL}): \`${BASE_BRANCH}\` already pins boonty-io/.github \`${NEW_SHA}\`, so this bump is no longer needed. The next bump reuses this branch and opens a new PR." >/dev/null
               echo "::notice::${CONSUMER}: closed PR #${OPEN_PR}, overtaken by ${BASE_BRANCH}"
               echo "outcome=closed" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac

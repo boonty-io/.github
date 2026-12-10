@@ -384,7 +384,8 @@ name more than one sha is refused and reported, never fixed. A stable branch
 carrying a commit the App did not make is left alone
 (`scripts/pin-bump-plan.sh`). When the base already pins the head of `main`,
 for example after a hand bump, an open bump PR from the stable branch is closed
-with a comment, unless the branch carries a commit the App did not make. A new
+with a comment, unless the branch carries a commit the App did not make; the
+next bump reuses the branch and opens a new PR. A new
 consumer is added to the workflow's matrix
 and to `test/pin-bump-workflow.test.sh`.
 
