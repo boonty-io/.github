@@ -1,0 +1,111 @@
+# issue-link-check — report whether a pull request names its backlog issue.
+#
+# Reusable (`workflow_call`). A consumer calls it from a short
+# `.github/workflows/issue-link-check.yml` (templates/issue-link-check.yml) on
+# `pull_request` opened, edited, synchronize and reopened. The rule is ai-config
+# shared/60-backlog-issue-first.md: the PR body carries
+# `Issue: boonty-io/<repo>#<n>` (or `Refs:`, `Closes:`, `Fixes:`) naming an
+# issue that can be read. scripts/issue-link-check.py ports the parser and
+# the verdict of ai-config's gate runner (scripts/issue-link.ts) and its
+# exemptions: dependabot and renovate, the staging/develop -> main delivery
+# PR, a learnings PR, the dispatched ai-config bump PR (content pinned by the
+# base's own classifier, scripts/ai-config-only.sh), and
+# `Issue: none (housekeeping)` on a diff under shared-learnings/ or
+# docs/projects/ only. Agent bots are not exempt. docs/issue-link-check.md.
+#
+# Warn-only unless `enforce: true`: a missing or unreadable issue is a
+# warning and the job passes. With `enforce`, a fail or an unknown exits 1.
+#
+# Trust. `pull_request`, so the token is read-only and no secret is passed;
+# a fork PR gets no more. The PR is read live (`gh api`), never from the
+# event payload, so a body edited after the event is judged as it is now.
+# No PR code runs: scripts come from this repository at the workflow's own
+# commit, and only a bump candidate checks out the caller's history, for the
+# BASE commit's classifier. Values reach the scripts through `env:`, never
+# through `${{ }}` in a `run:`.
+name: issue-link-check
+
+on:
+  workflow_call:
+    inputs:
+      enforce:
+        description: Fail the check (exit 1) on a missing or unreadable issue. Default false, warn-only.
+        required: false
+        default: false
+        type: boolean
+      runs_on:
+        description: Runner label (a JSON string or array), e.g. '"ubuntu-latest"' or '["self-hosted","deskmini"]'.
+        required: false
+        default: '"ubuntu-latest"'
+        type: string
+
+permissions: {}
+
+jobs:
+  check:
+    name: issue-link-check
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
+    timeout-minutes: 3
+    concurrency:
+      group: issue-link-check-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read       # the caller's history, for a bump candidate only
+      issues: read         # the issue the body names
+      pull-requests: read  # the live PR and its files
+    steps:
+      - name: Fail when this workflow cannot see its own commit
+        if: job.workflow_sha == ''
+        run: |
+          echo "::error::job.workflow_sha is empty, so this workflow cannot check out its own commit of boonty-io/.github"
+          exit 1
+
+      - name: Check out the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: boonty-io/.github
+          ref: ${{ job.workflow_sha }}
+          path: .boonty-github
+          sparse-checkout: |
+            scripts/issue-link-check.py
+            scripts/ai-config-only.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Read the pull request
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          ENFORCE: ${{ inputs.enforce }}
+          FACTS: ${{ runner.temp }}/issue-link-facts.json
+        run: python3 .boonty-github/scripts/issue-link-check.py fetch
+
+      - name: Check out the history of a bump candidate
+        if: steps.fetch.outputs.bump_candidate == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.fetch.outputs.head_sha }}
+          path: caller
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Ask the base's classifier whether the bump changes only ai-config content
+        id: classify
+        if: steps.fetch.outputs.bump_candidate == 'true'
+        env:
+          BASE_REF: ${{ steps.fetch.outputs.base_ref }}
+          HEAD_SHA: ${{ steps.fetch.outputs.head_sha }}
+        working-directory: caller
+        run: bash ../.boonty-github/scripts/ai-config-only.sh "$BASE_REF" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Judge the issue link
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          ENFORCE: ${{ inputs.enforce }}
+          FACTS: ${{ runner.temp }}/issue-link-facts.json
+          BUMP_ONLY: ${{ steps.classify.outputs.only }}
+        run: python3 .boonty-github/scripts/issue-link-check.py judge

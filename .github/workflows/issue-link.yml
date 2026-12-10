@@ -1,0 +1,17 @@
+# This repository's own caller of issue-link-check.yml (warn-only), at the
+# commit under review. docs/issue-link-check.md.
+name: issue-link
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  issue-link:
+    uses: ./.github/workflows/issue-link-check.yml
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read

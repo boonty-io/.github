@@ -1,0 +1,21 @@
+# Backlog issue link check — copy into <repo>/.github/workflows/issue-link-check.yml.
+# See boonty-io/.github .github/workflows/issue-link-check.yml for what it does
+# and why it can be trusted. Replace <sha> with the boonty-io/.github main
+# commit to pin (docs/on-demand-ci.md, "Pinning"). Warn-only: leave `enforce`
+# unset until the repo makes the check required (docs/issue-link-check.md).
+name: issue-link-check
+
+on:
+  pull_request:
+    # `edited`: a body change re-runs the check.
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  issue-link:
+    uses: boonty-io/.github/.github/workflows/issue-link-check.yml@<sha> # main
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
