@@ -110,6 +110,7 @@ claude_guard_ok() { # claude_guard_ok <file>: one active, bypass-free creation r
 for r in github-delivery boonty-spend; do
   if [ -f "rulesets/repos/$r.json" ]; then ok "$r has a rulesets file"; else ko "$r has no rulesets file"; fi
 done
+# files[] holds no dotfile (no dotglob), so .github.json is named once, here.
 for f in "${files[@]}" rulesets/repos/.github.json; do
   r="$(basename "$f" .json)"
   [ "$r" = spikes ] && continue
