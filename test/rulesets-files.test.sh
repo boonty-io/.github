@@ -63,6 +63,57 @@ for f in "${files[@]}"; do
   if main_checks "$f" | grep -q '^coauthor / coauthor-check '; then ko "$f: main requires coauthor-check: delivery PRs would block on old commits"; fi
 done
 
+# Spike sandbox (ai-config shared/59): boonty-io/spikes keeps main from deletion and
+# force pushes and nothing else, so its spike branches stay free. Every other managed
+# repository refuses to create a refs/heads/spike/** branch, with no bypass actor; a repo
+# `spike start` accepts also refuses refs/heads/<repo>/**, the name a spike branch has.
+SPIKE_TARGETS=" api-core api-pos api-webapp crm pos-android-e2e_autotests pos-app-android webapp-admin webapp-business webapp-core "
+
+sandbox_ok() { # sandbox_ok <file>: main refuses deletion and force push; no PR rule, no check
+  jq -e '([.[] | select(.conditions.ref_name.include | index("refs/heads/main")) | .rules[].type]
+      | (index("deletion") != null) and (index("non_fast_forward") != null))
+    and ([.[].rules[].type | select(. == "pull_request" or . == "required_status_checks")] | length == 0)' "$1" >/dev/null
+}
+
+spike_guard_ok() { # spike_guard_ok <file> <repo>: one active, bypass-free creation rule on the spike names
+  local want='["refs/heads/spike/**"]'
+  case "$SPIKE_TARGETS" in *" $2 "*) want="[\"refs/heads/spike/**\", \"refs/heads/$2/**\"]" ;; esac
+  jq -e --argjson want "$want" '[.[] | select(.enforcement == "active" and .target == "branch"
+      and (.conditions.ref_name.include | sort) == ($want | sort)
+      and ((.bypass_actors // []) | length) == 0
+      and any(.rules[]; .type == "creation"))] | length == 1' "$1" >/dev/null
+}
+
+s=rulesets/repos/spikes.json
+if [ -f "$s" ] && sandbox_ok "$s"; then ok "spikes: main refuses deletion and force push, nothing else"
+else ko "spikes: missing, or main not guarded, or a pull_request / required check rule"; fi
+for f in "${files[@]}"; do
+  r="$(basename "$f" .json)"
+  [ "$r" = spikes ] && continue
+  if spike_guard_ok "$f" "$r"; then ok "$r refuses spike branch names, no bypass"
+  else ko "$r: no active, bypass-free creation rule on exactly its spike branch names"; fi
+done
+
+# Controls: each check refuses a broken fixture.
+sx="$(mktemp)"
+guard='{"name":"no-spike-branches","target":"branch","enforcement":"active","conditions":{"ref_name":{"exclude":[],"include":["refs/heads/spike/**","refs/heads/api-core/**"]}},"bypass_actors":[],"rules":[{"type":"creation"}]}'
+control() { # control <label> <check...>: the check must fail on $sx
+  if "$@"; then ko "control $1 passed"; else ok "control: $1 refused"; fi
+}
+jq -n --argjson g "$guard" '[$g]' > "$sx"
+if spike_guard_ok "$sx" api-core; then ok "control: a correct guard passes"; else ko "control: a correct guard is refused"; fi
+control "a target missing its repo pattern" spike_guard_ok "$sx" api-pos
+jq -n '[]' > "$sx"; control "no guard" spike_guard_ok "$sx" docs
+jq -n --argjson g "$guard" '[$g | .bypass_actors = [{actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always"}]]' > "$sx"
+control "a bypass actor" spike_guard_ok "$sx" api-core
+jq -n --argjson g "$guard" '[$g | .enforcement = "evaluate"]' > "$sx"; control "evaluate mode" spike_guard_ok "$sx" api-core
+jq -n --argjson g "$guard" '[$g | .rules = [{type: "deletion"}]]' > "$sx"; control "no creation rule" spike_guard_ok "$sx" api-core
+jq -n '[{conditions: {ref_name: {include: ["refs/heads/main"]}}, rules: [{type: "deletion"}, {type: "non_fast_forward"}, {type: "pull_request"}]}]' > "$sx"
+control "a pull_request rule in the sandbox" sandbox_ok "$sx"
+jq -n '[{conditions: {ref_name: {include: ["refs/heads/main"]}}, rules: [{type: "deletion"}]}]' > "$sx"
+control "a sandbox main without non_fast_forward" sandbox_ok "$sx"
+rm -f "$sx"
+
 # main_checks sees every way an include reaches main, and honours an exclude.
 fx="$(mktemp)"; trap 'rm -f "$fx"' EXIT
 for inc in refs/heads/main '~ALL' '~DEFAULT_BRANCH' 'refs/heads/*' 'refs/heads/ma?n' 'refs/**'; do

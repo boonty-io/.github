@@ -202,5 +202,25 @@
         }
       }
     ]
+  },
+  {
+    "name": "no-spike-branches",
+    "target": "branch",
+    "enforcement": "active",
+    "conditions": {
+      "ref_name": {
+        "exclude": [],
+        "include": [
+          "refs/heads/spike/**",
+          "refs/heads/api-pos/**"
+        ]
+      }
+    },
+    "bypass_actors": [],
+    "rules": [
+      {
+        "type": "creation"
+      }
+    ]
   }
 ]

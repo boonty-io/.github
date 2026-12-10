@@ -65,6 +65,14 @@ conditions match ref names only, and that pattern would also cover every
 feature branch a PR merges from. A PR base of `main` is never in such a
 ruleset, so delivery and release PRs into `main` are untouched.
 
+## The spike sandbox
+
+`boonty-io/spikes` holds the spike branches of the spike lane (ai-config `shared/59-spike-lane.md`). Its file, `rulesets/repos/spikes.json`, only keeps `main` from deletion and force pushes. Spike branches are pushed directly and never merged, so nothing else applies there.
+
+Every other managed repository carries `no-spike-branches`: a `creation` rule with **no bypass actor**, so nobody can create a `spike/**` branch, org admins included. A repository that `spike start` accepts also refuses `<repo>/**`, the name a spike branch has (`api-core/<topic>` in api-core). The non-targets (ai-config, the superprojects, docs) keep `spike/**` only; docs uses `docs/...` branch names. A ruleset change or deletion can still lift the rule, and it goes through this repository's reviewed apply. `test/rulesets-files.test.sh` pins both shapes.
+
+The plan and apply Apps must be installed on `boonty-io/spikes`. A failed read of any repository stops the whole run.
+
 ## Environment protection
 
 `rulesets/environments/.github.json` describes the two deployment environments
