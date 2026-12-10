@@ -73,6 +73,10 @@ Every other managed repository carries `no-spike-branches`: a `creation` rule wi
 
 The plan and apply Apps must be installed on `boonty-io/spikes`. A failed read of any repository stops the whole run.
 
+## No `claude/*` branches
+
+Cloud Claude sessions (claude.ai project threads and claude.ai/code) push a harness branch named `claude/<slug>`, while ai-config `shared/41` wants `<type>/<topic>`. Those sessions load no repository hook, so the rule is enforced here: every managed repository but `spikes`, `.github` included, carries `no-claude-branches`, a `creation` rule on `refs/heads/claude/**` with **no bypass actor**. Only new refs are refused: an existing `claude/*` branch can still be pushed to and merged from. A session renames its branch to `<type>/<topic>` before its first push. `test/rulesets-files.test.sh` pins the shape.
+
 ## Environment protection
 
 `rulesets/environments/.github.json` describes the two deployment environments

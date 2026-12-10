@@ -184,5 +184,24 @@
         "type": "creation"
       }
     ]
+  },
+  {
+    "name": "no-claude-branches",
+    "target": "branch",
+    "enforcement": "active",
+    "conditions": {
+      "ref_name": {
+        "exclude": [],
+        "include": [
+          "refs/heads/claude/**"
+        ]
+      }
+    },
+    "bypass_actors": [],
+    "rules": [
+      {
+        "type": "creation"
+      }
+    ]
   }
 ]
