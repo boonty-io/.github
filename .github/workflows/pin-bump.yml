@@ -133,16 +133,22 @@ jobs:
 
           rc=0; out="$(../shared/scripts/pin-bump.sh . "$NEW_SHA" ../shared 2>&1)" || rc=$?
           echo "$out"
+          # Exit 3: the base already pins NEW_SHA. There is nothing to commit,
+          # but an open bump PR the base has overtaken is closed below
+          # (pin-bump-plan.sh, action close).
+          CURRENT=false
           case "$rc" in
             0) ;;
-            3) echo "::notice::${CONSUMER}: already at ${NEW_SHA}"; echo "outcome=current" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            3) echo "::notice::${CONSUMER}: already at ${NEW_SHA}"; CURRENT=true ;;
             *) echo "::error::${CONSUMER}: not bumped: ${out}"; echo "outcome=refused" >> "$GITHUB_OUTPUT"; exit 1 ;;
           esac
           OLD_SHA="$(sed -nE 's/^pin-bump.sh: ([0-9a-f]{40}) -> .*/\1/p' <<<"$out")"
           TITLE="chore(ci): bump boonty-io/.github to ${NEW_SHA}"
-          git checkout -q -B "$BRANCH_NAME"
-          git add -u .github
-          git commit -q -m "$TITLE"
+          if [ "$CURRENT" = false ]; then
+            git checkout -q -B "$BRANCH_NAME"
+            git add -u .github
+            git commit -q -m "$TITLE"
+          fi
 
           # Facts for pin-bump-plan.sh, read before any push.
           REMOTE_SHA=""; FOREIGN=0; SAME_TREE=false
@@ -152,21 +158,33 @@ jobs:
             # Read first, count second: a failing git log fails the job.
             WHO="$(git log --format='%ae %ce' "origin/${BASE_BRANCH}..${REMOTE_SHA}")"
             FOREIGN="$(../shared/scripts/pin-bump-plan.sh foreign "$BOT_EMAIL" <<<"$WHO")"
-            if [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "${REMOTE_SHA}^{tree}")" ] \
+            if [ "$CURRENT" = false ] \
+              && [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "${REMOTE_SHA}^{tree}")" ] \
               && [ "$(git rev-parse 'HEAD^')" = "$(git rev-parse "${REMOTE_SHA}^")" ]; then SAME_TREE=true; fi
           else
             [ $? = 2 ] || { echo "::error::${CONSUMER}: cannot read whether ${BRANCH_NAME} exists"; exit 1; }
           fi
           OPEN_PR="$(gh api "repos/${OWNER}/${CONSUMER}/pulls?head=${OWNER}:${BRANCH_NAME}&state=open" | jq -c '.[0].number // null')"
           FACTS="$(jq -nc --argjson e "$([ -n "$REMOTE_SHA" ] && echo true || echo false)" --argjson f "$FOREIGN" \
-            --argjson p "$OPEN_PR" --argjson s "$SAME_TREE" \
-            '{branch_exists: $e, foreign_commits: $f, open_pr: $p, same_tree: $s}')"
+            --argjson p "$OPEN_PR" --argjson s "$SAME_TREE" --argjson c "$CURRENT" \
+            '{branch_exists: $e, foreign_commits: $f, open_pr: $p, same_tree: $s, current: $c}')"
           PLAN="$(../shared/scripts/pin-bump-plan.sh <<<"$FACTS")"
           echo "Facts: $FACTS"; echo "Plan:  $PLAN"
           ACTION="$(jq -r .action <<<"$PLAN")"
           case "$ACTION" in
             leave) echo "::warning::${CONSUMER}: $(jq -r .reason <<<"$PLAN")"; echo "outcome=left-human" >> "$GITHUB_OUTPUT"; exit 0 ;;
             unchanged) echo "outcome=unchanged" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            current) echo "outcome=current" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            close)
+              if [ "$DRY_RUN" = true ]; then
+                echo "DRY RUN: would close PR #${OPEN_PR}: $(jq -r .reason <<<"$PLAN")"
+                echo "outcome=dry-run" >> "$GITHUB_OUTPUT"; exit 0
+              fi
+              gh api --method POST "repos/${OWNER}/${CONSUMER}/issues/${OPEN_PR}/comments" \
+                -f body="Closed by [pin-bump](${RUN_URL}): \`${BASE_BRANCH}\` already pins boonty-io/.github \`${NEW_SHA}\`, so this bump is no longer needed. The next bump reuses this branch." >/dev/null
+              gh api --method PATCH "repos/${OWNER}/${CONSUMER}/pulls/${OPEN_PR}" -f state=closed >/dev/null
+              echo "::notice::${CONSUMER}: closed PR #${OPEN_PR}, overtaken by ${BASE_BRANCH}"
+              echo "outcome=closed" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
 
           case " ${GRAPHIFY_INDEXED} " in

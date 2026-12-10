@@ -119,6 +119,15 @@ expect '{"branch_exists":true,"foreign_commits":0,"open_pr":7,"same_tree":false}
 expect '{"branch_exists":true,"foreign_commits":0,"open_pr":null,"same_tree":true}' update
 expect '{"branch_exists":true,"foreign_commits":0,"open_pr":7,"same_tree":true}' unchanged
 expect '{"branch_exists":true,"foreign_commits":2,"open_pr":7,"same_tree":false}' leave
+# The consumer is already current (pin-bump.sh exit 3): an open App-owned bump
+# PR the base has overtaken is closed; one with foreign commits is left; with
+# no open PR there is nothing to do.
+expect '{"branch_exists":true,"foreign_commits":0,"open_pr":7,"same_tree":false,"current":true}' close
+expect '{"branch_exists":true,"foreign_commits":1,"open_pr":7,"same_tree":false,"current":true}' leave
+expect '{"branch_exists":true,"foreign_commits":0,"open_pr":null,"same_tree":false,"current":true}' current
+expect '{"branch_exists":false,"foreign_commits":0,"open_pr":null,"same_tree":false,"current":true}' current
+expect '{"branch_exists":true,"foreign_commits":0,"open_pr":7,"same_tree":false,"current":false}' update
+if printf '{"branch_exists":true,"foreign_commits":0,"open_pr":7,"same_tree":false,"current":"yes"}' | "$plan" >/dev/null 2>&1; then ko "plan accepts a non-boolean current"; else ok "plan refuses a non-boolean current"; fi
 if printf '{"branch_exists":"yes"}' | "$plan" >/dev/null 2>&1; then ko "plan accepts bad facts"; else ok "plan refuses bad facts"; fi
 
 # foreign: the App's own commits, and its commits rebased by GitHub, are not

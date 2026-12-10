@@ -80,5 +80,16 @@ if [ "$(bot app-android)" = "$(bot api-core | sed 's/api-core/app-android/')" ] 
 if grep -q '^          ## Bot review$' "$wf" && grep -q '^          \${BOT_REVIEW}$' "$wf"; then ok "the body carries the Bot review section"
 else ko "Bot review section missing from the body"; fi
 
+# A current consumer: the plan sees `current`, and its `close` arm closes the
+# overtaken PR only outside a dry run.
+if grep -q -- '--argjson c "$CURRENT"' "$wf" && grep -q 'current: $c}' "$wf"; then ok "the plan's facts carry current"
+else ko "the plan's facts do not carry current"; fi
+arm="$(awk '/^            close\)$/{f=1} f{print} f&&/exit 0 ;;$/&&/outcome=closed/{exit}' "$wf")"
+dry="$(grep -n 'DRY_RUN" = true' <<<"$arm" | head -1 | cut -d: -f1)"
+shut="$(grep -n 'state=closed' <<<"$arm" | head -1 | cut -d: -f1)"
+if [ -n "$dry" ] && [ -n "$shut" ] && [ "$dry" -lt "$shut" ] && grep -q 'exit 0' <<<"$(sed -n "${dry},$((shut-1))p" <<<"$arm")"; then
+  ok "the close arm returns before closing in a dry run"; else ko "close arm: dry-run guard missing or after the close"; fi
+if [ "$(grep -c 'state=closed' "$wf")" = 1 ]; then ok "only the close arm closes a PR"; else ko "state=closed appears $(grep -c 'state=closed' "$wf") times"; fi
+
 echo "$((n-fail))/$n passed"
 [ "$fail" = 0 ]

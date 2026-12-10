@@ -11,7 +11,12 @@
 #                    GitHub, so it is the App's; a human's amend is not)
 #   open_pr          the open PR whose head is the stable branch, or null
 #   same_tree        the new commit has the branch head's tree and parent
-# Prints {action, reason}: create | update | unchanged | leave.
+#   current          optional, default false: pin-bump.sh found the base
+#                    already at the target (exit 3), so there is no bump
+# Prints {action, reason}: create | update | unchanged | leave, or for a
+# current consumer: close (an open bump PR the base has overtaken, all of
+# whose commits are the App's) | leave (one carrying foreign commits) |
+# current (no open bump PR).
 # Exit 1 on facts it cannot read.
 #
 # pin-bump-plan.sh foreign <bot-email>: counts foreign_commits from
@@ -27,9 +32,14 @@ fi
 facts="$(cat)"
 jq -e '(.branch_exists|type=="boolean") and (.same_tree|type=="boolean")
   and (.foreign_commits|type=="number" and .>=0 and .==floor)
-  and (.open_pr==null or (.open_pr|type=="number"))' >/dev/null 2>&1 <<<"$facts" \
+  and (.open_pr==null or (.open_pr|type=="number"))
+  and ((.current // false)|type=="boolean")' >/dev/null 2>&1 <<<"$facts" \
   || { echo "pin-bump-plan.sh: the facts are not valid: $facts" >&2; exit 1; }
-jq -c 'if .foreign_commits > 0 then {action:"leave", reason:"the stable branch carries \(.foreign_commits) commit(s) not made by the App: left untouched"}
+jq -c 'if (.current // false) then
+    (if .open_pr == null then {action:"current", reason:"the base already pins the target; no bump PR is open"}
+     elif .foreign_commits > 0 then {action:"leave", reason:"the base already pins the target, but PR #\(.open_pr) carries \(.foreign_commits) commit(s) not made by the App: left open"}
+     else {action:"close", reason:"the base already pins the target: PR #\(.open_pr) is overtaken"} end)
+  elif .foreign_commits > 0 then {action:"leave", reason:"the stable branch carries \(.foreign_commits) commit(s) not made by the App: left untouched"}
   elif .branch_exists | not then {action:"create", reason:"no stable branch yet: push it and open the PR"}
   elif .same_tree and .open_pr != null then {action:"unchanged", reason:"PR #\(.open_pr) already holds this bump"}
   else {action:"update", reason:"force-push the bump onto the stable branch"} end' <<<"$facts"

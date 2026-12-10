@@ -382,7 +382,10 @@ in its matrix it opens or updates one PR, from the stable branch
 a commit on `main`. A consumer already current gets nothing; one whose pins
 name more than one sha is refused and reported, never fixed. A stable branch
 carrying a commit the App did not make is left alone
-(`scripts/pin-bump-plan.sh`). A new consumer is added to the workflow's matrix
+(`scripts/pin-bump-plan.sh`). When the base already pins the head of `main`,
+for example after a hand bump, an open bump PR from the stable branch is closed
+with a comment, unless the branch carries a commit the App did not make. A new
+consumer is added to the workflow's matrix
 and to `test/pin-bump-workflow.test.sh`.
 
 Such a PR needs no gate receipt: `gates-verify` passes it when the server
