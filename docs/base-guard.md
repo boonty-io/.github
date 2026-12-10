@@ -6,6 +6,20 @@ repository. A PR into any other base passes with a notice, so one caller covers 
 Decision D5 of the spike lane (2026-12-09): spike or feature work reaches `main` only through
 the delivery branch, its queue and its gates.
 
+## Dependabot
+
+Dependabot security updates ignore `target-branch` and always open against the default branch.
+A `dependabot/<name>` head into `main` therefore passes, with a warning to bring the same bump
+onto the delivery branch, **only when the PR's author is `dependabot[bot]`** (decision,
+2026-12-10). The author is `pull_request.user.login` on `pull_request`, and the pulls API's
+`.user.login` on `merge_group`; it is never `github.actor`, and the queue path never reads it
+from the environment. A user login cannot contain `[` or `]`, so no person can present it. A
+branch merely named `dependabot/*` is refused like any feature branch. This mirrors
+webapp-admin's `scripts/branch-policy-check.sh`.
+
+Residual risk: a person with push access can add commits to Dependabot's branch, and the PR's
+author stays the bot. The repository's required checks and review are the control there.
+
 ## Adding it to a repository
 
 Copy [`templates/base-guard.yml`](../templates/base-guard.yml) into the repo's
@@ -52,6 +66,8 @@ enforcing follow-up. Admins can bypass rulesets.
 ## Tests
 
 `test/base-guard.test.sh` runs `scripts/base-guard.sh` with a stub `gh` over both events: the
-delivery branch, `hotfix/<name>`, other heads, forks, case-different repo names, a deleted head
+delivery branch, `hotfix/<name>`, Dependabot's own PRs and branches only named like them (wrong,
+empty, case-different or suffixed author, a fork, an author in the environment on the queue
+path), other heads, forks, case-different repo names, a deleted head
 repo, unreadable PRs, malformed queue refs, other bases, and heads with characters a branch
 never has. Static cases check the workflow and template triggers and permissions.

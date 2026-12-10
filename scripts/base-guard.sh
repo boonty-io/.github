@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # base-guard.sh — fail a pull request into main unless its head is the repo's delivery
-# branch or hotfix/<name>, and a branch of this repository.
+# branch, hotfix/<name>, or dependabot/<name> opened by dependabot[bot], and a branch of
+# this repository.
 #
 # Run by .github/workflows/base-guard.yml. Every input is an environment variable:
 #   EVENT             pull_request | merge_group
 #   REPO              owner/name of this repository
 #   DELIVERY_BRANCH   the branch that feeds main (staging; develop for pos-app-android)
-#   pull_request:  BASE_REF, HEAD_REF, HEAD_REPO (the PR's base, head ref, head repo)
+#   pull_request:  BASE_REF, HEAD_REF, HEAD_REPO (the PR's base, head ref, head repo),
+#                  PR_AUTHOR (the login that opened the PR: pull_request.user.login)
 #   merge_group:   MG_HEAD_REF, MG_BASE_REF (the queue entry's refs). The entry's PR
 #                  comes from merge-group-target.sh beside this file, and its head from
-#                  `gh api repos/<REPO>/pulls/<n>` (read-only token in GH_TOKEN).
+#                  `gh api repos/<REPO>/pulls/<n>` (read-only token in GH_TOKEN), with its
+#                  author; PR_AUTHOR from the environment is never read there.
 #
 # Exit 0: allowed, or the base is not main (a notice). Exit 1: refused with an ::error::
 # that says why (and, for a disallowed branch, names it and what is allowed), or an input
@@ -26,7 +29,7 @@ PROTECTED_BRANCH=main
 
 case "${EVENT:-}" in
 pull_request)
-  base="${BASE_REF:-}" head="${HEAD_REF:-}" head_repo="${HEAD_REPO:-}"
+  base="${BASE_REF:-}" head="${HEAD_REF:-}" head_repo="${HEAD_REPO:-}" author="${PR_AUTHOR:-}"
   ;;
 merge_group)
   target="$("$here/merge-group-target.sh" "${MG_HEAD_REF:-}" "${MG_BASE_REF:-}")" ||
@@ -37,9 +40,11 @@ merge_group)
     echo "::notice::base-guard: the queue merges into $base, not $PROTECTED_BRANCH: nothing to guard"
     exit 0
   fi
-  pr_head="$(gh api "repos/$REPO/pulls/$pr" --jq '[.head.ref, .head.repo.full_name // ""] | @tsv')" ||
+  # One field per line: a tab is whitespace to `read`, so an empty field would shift the
+  # next one into it; a branch name cannot hold a newline.
+  pr_head="$(gh api "repos/$REPO/pulls/$pr" --jq '.head.ref, (.head.repo.full_name // ""), (.user.login // "")')" ||
     refuse "could not read pull request #$pr of $REPO"
-  IFS=$'\t' read -r head head_repo <<<"$pr_head"
+  { IFS= read -r head; IFS= read -r head_repo; IFS= read -r author; } <<<"$pr_head"
   ;;
 *) refuse "unsupported event '${EVENT:-}' (pull_request or merge_group)" ;;
 esac
@@ -61,5 +66,14 @@ case "$head" in
   echo "base-guard: $head into $PROTECTED_BRANCH is allowed"
   exit 0
   ;;
+dependabot/?*)
+  # Dependabot security updates ignore target-branch and always open against the default
+  # branch. Only GitHub's own login passes: a user login cannot hold [ or ], so no person
+  # can present dependabot[bot]. A branch merely named dependabot/* is refused below.
+  if [ "${author:-}" = 'dependabot[bot]' ]; then
+    echo "::warning::base-guard: $head is Dependabot's own PR into $PROTECTED_BRANCH; bring the same bump onto $DELIVERY_BRANCH too"
+    exit 0
+  fi
+  ;;
 esac
-refuse "a pull request into $PROTECTED_BRANCH comes from $DELIVERY_BRANCH or hotfix/<name>; this one comes from $head. Retarget it to $DELIVERY_BRANCH."
+refuse "a pull request into $PROTECTED_BRANCH comes from $DELIVERY_BRANCH, hotfix/<name> or Dependabot's own dependabot/<name>; this one comes from $head. Retarget it to $DELIVERY_BRANCH."
