@@ -27,5 +27,24 @@
         "type": "non_fast_forward"
       }
     ]
+  },
+  {
+    "name": "no-spike-branches",
+    "target": "branch",
+    "enforcement": "active",
+    "conditions": {
+      "ref_name": {
+        "exclude": [],
+        "include": [
+          "refs/heads/spike/**"
+        ]
+      }
+    },
+    "bypass_actors": [],
+    "rules": [
+      {
+        "type": "creation"
+      }
+    ]
   }
 ]
