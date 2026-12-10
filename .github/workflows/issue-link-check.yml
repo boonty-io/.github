@@ -84,6 +84,8 @@ jobs:
 
       - name: Check out the history of a bump candidate
         if: steps.fetch.outputs.bump_candidate == 'true'
+        # Warn-only stays warn-only: a failure here only means no bump exemption.
+        continue-on-error: ${{ !inputs.enforce }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.fetch.outputs.head_sha }}
@@ -94,6 +96,7 @@ jobs:
       - name: Ask the base's classifier whether the bump changes only ai-config content
         id: classify
         if: steps.fetch.outputs.bump_candidate == 'true'
+        continue-on-error: ${{ !inputs.enforce }}
         env:
           BASE_REF: ${{ steps.fetch.outputs.base_ref }}
           HEAD_SHA: ${{ steps.fetch.outputs.head_sha }}

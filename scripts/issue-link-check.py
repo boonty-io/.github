@@ -140,6 +140,8 @@ def gh(*args):
 
 def say(enforce, msg):
     kind = "error" if enforce else "warning"
+    # Workflow-command escaping: one annotation, whatever the API or the body says.
+    msg = msg.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     print(f"::{kind} title=issue-link-check::{msg}")
 
 

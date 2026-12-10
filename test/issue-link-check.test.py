@@ -172,6 +172,7 @@ class Exemption(unittest.TestCase):
         self.assertTrue(ilc.is_bump_candidate(pr(**BUMP)))
         self.assertTrue(ilc.is_bump_candidate(pr(**{**BUMP, "head": "chore/bump-ai-config-v0.70.1"})))
         self.assertFalse(ilc.is_bump_candidate(pr(**{**BUMP, "head": "feat/sneaky"})))
+        self.assertFalse(ilc.is_bump_candidate(pr(**{**BUMP, "head": "chore/bump-ai-config-v0.69.0"})))
         self.assertFalse(ilc.is_bump_candidate(pr(**{**BUMP, "base": "release"})))
         self.assertFalse(ilc.is_bump_candidate(pr(**{**BUMP, "title": "chore(deps): bump lodash"})))
         self.assertFalse(ilc.is_bump_candidate(pr(**BUMP, cross_repo=True)))
@@ -332,6 +333,14 @@ class Cli(unittest.TestCase):
         r = self.run_cli("fetch")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("::warning", r.stdout)
+
+    def test_annotation_is_one_line(self):
+        self.pr_answer()
+        self.answer(f"repos/{REPO}/issues/12", "boom\n::error::forged 100%", kind="err")
+        r = self.fetch_judge()
+        warn = [l for l in r.stdout.splitlines() if l.startswith("::")]
+        self.assertEqual(len(warn), 1, r.stdout)
+        self.assertIn("boom%0A::error::forged 100%25", warn[0])
 
     def test_bad_inputs_refused(self):
         for env in ({"REPO": "boonty-io/.."}, {"REPO": "x"}, {"PR": "0"}, {"PR": "7;ls"}):
