@@ -97,12 +97,46 @@ for f in "${files[@]}"; do
   else ko "$r: no active, bypass-free creation rule on exactly its spike branch names"; fi
 done
 
+# No claude/* branches: every managed repository but the spike sandbox, .github's own
+# file included, refuses to create a refs/heads/claude/** branch, with no bypass actor.
+# Cloud sessions push their harness branch claude/<slug>; shared/41 wants <type>/<topic>.
+claude_guard_ok() { # claude_guard_ok <file>: one active, bypass-free creation rule on claude/**
+  jq -e '[.[] | select(.enforcement == "active" and .target == "branch"
+      and .conditions.ref_name.include == ["refs/heads/claude/**"]
+      and ((.conditions.ref_name.exclude // []) | length) == 0
+      and ((.bypass_actors // []) | length) == 0
+      and any(.rules[]; .type == "creation"))] | length == 1' "$1" >/dev/null
+}
+for r in github-delivery boonty-spend; do
+  if [ -f "rulesets/repos/$r.json" ]; then ok "$r has a rulesets file"; else ko "$r has no rulesets file"; fi
+done
+for f in "${files[@]}" rulesets/repos/.github.json; do
+  r="$(basename "$f" .json)"
+  [ "$r" = spikes ] && continue
+  if claude_guard_ok "$f"; then ok "$r refuses claude/** branches, no bypass"
+  else ko "$r: no active, bypass-free creation rule on exactly refs/heads/claude/**"; fi
+done
+
 # Controls: each check refuses a broken fixture.
 sx="$(mktemp)"
-guard='{"name":"no-spike-branches","target":"branch","enforcement":"active","conditions":{"ref_name":{"exclude":[],"include":["refs/heads/spike/**","refs/heads/api-core/**"]}},"bypass_actors":[],"rules":[{"type":"creation"}]}'
 control() { # control <label> <check...>: the check must fail on $sx
-  if "$@"; then ko "control $1 passed"; else ok "control: $1 refused"; fi
+  local label="$1"; shift
+  if "$@"; then ko "control $label passed"; else ok "control: $label refused"; fi
 }
+cguard='{"name":"no-claude-branches","target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["refs/heads/claude/**"],"exclude":[]}},"bypass_actors":[],"rules":[{"type":"creation"}]}'
+jq -n --argjson g "$cguard" '[$g]' > "$sx"
+if claude_guard_ok "$sx"; then ok "control: a correct claude guard passes"; else ko "control: a correct claude guard is refused"; fi
+jq -n --argjson g "$cguard" '[$g | .bypass_actors = [{actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always"}]]' > "$sx"
+control "claude bypass actor" claude_guard_ok "$sx"
+jq -n --argjson g "$cguard" '[$g | .enforcement = "evaluate"]' > "$sx"
+control "claude evaluate mode" claude_guard_ok "$sx"
+jq -n --argjson g "$cguard" '[$g | .rules = [{type: "deletion"}]]' > "$sx"
+control "claude no creation rule" claude_guard_ok "$sx"
+jq -n --argjson g "$cguard" '[$g | .conditions.ref_name.exclude = ["refs/heads/claude/keep"]]' > "$sx"
+control "claude exclude" claude_guard_ok "$sx"
+jq -n --argjson g "$cguard" '[$g | .conditions.ref_name.include = ["refs/heads/claude/*"]]' > "$sx"
+control "claude single-star" claude_guard_ok "$sx"
+guard='{"name":"no-spike-branches","target":"branch","enforcement":"active","conditions":{"ref_name":{"exclude":[],"include":["refs/heads/spike/**","refs/heads/api-core/**"]}},"bypass_actors":[],"rules":[{"type":"creation"}]}'
 jq -n --argjson g "$guard" '[$g]' > "$sx"
 if spike_guard_ok "$sx" api-core; then ok "control: a correct guard passes"; else ko "control: a correct guard is refused"; fi
 control "a target missing its repo pattern" spike_guard_ok "$sx" api-pos
