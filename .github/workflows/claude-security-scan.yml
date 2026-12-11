@@ -52,11 +52,29 @@ jobs:
     name: claude-security-scheduled
     runs-on: ubuntu-24.04 # the action supports GitHub-hosted Linux runners only
     timeout-minutes: 360
+    # One scan per repository at a time: a second dispatch waits instead of
+    # spending the key twice.
+    concurrency:
+      group: claude-security-scan-${{ github.repository }}
+      cancel-in-progress: false
     permissions:
       contents: read
     outputs:
       verdict: ${{ steps.verdict.outputs.verdict }}
     steps:
+      # The job summary holds the findings, so a public repository would
+      # disclose live flaws (CI.md, "Getting started").
+      - name: Refuse a public repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          visibility=$(gh api "repos/$REPO" --jq .visibility)
+          if [ "$visibility" != private ] && [ "$visibility" != internal ]; then
+            echo "::error::$REPO is $visibility: this scan runs in private or internal repositories only"
+            exit 1
+          fi
+
       - name: Check out the repository to scan
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

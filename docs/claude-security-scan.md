@@ -36,6 +36,9 @@ Copy [`templates/claude-security-scan.yml`](../templates/claude-security-scan.ym
 - The action runs with `sudo` and changes the runner. So it runs in its own job with `contents: read` only, and it is pinned by full commit (CI.md, "Limits"). The repository checkout has `persist-credentials: false`.
 - The scan runs in the action's sandbox, which has no network and no job token. It can spend the model credential but does not hold it.
 - The verdict file is data written by an agent run. The scan job exports only lines that match fixed patterns, and the script validates them again and never evaluates them.
+- The scan job first refuses a repository that is not private or internal, since the job summary holds the findings.
+- One scan runs per repository at a time (a `concurrency` group): a second **Run workflow** waits, rather than spending the key twice. Anyone with write access can still start a scan, so the workspace spend limit is what bounds the cost. A repeated run also files a second issue for the same quarter.
+- The agent reads the repository's content with the API key available to the action. A prompt injected into the code can therefore spend the key, up to the workspace limit, or write a false clean verdict. It cannot reach the issue text or the shell.
 - `issues: write` lives only in the second job, on a fresh runner. That job runs this repository's own script at the workflow's own commit, never the caller's code.
 
 ## Pilot
