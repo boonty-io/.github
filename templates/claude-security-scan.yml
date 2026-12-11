@@ -1,0 +1,30 @@
+# Claude security scan — copy into <repo>/.github/workflows/claude-security-scan.yml.
+# See boonty-io/.github .github/workflows/claude-security-scan.yml for what it
+# does, and docs/claude-security-scan.md for the owner steps (the secret, the
+# allowed actions) before the first run. Replace <sha> with the
+# boonty-io/.github main commit to pin (docs/on-demand-ci.md, "Pinning").
+# Internal and private repositories only: the job summary holds the findings.
+name: claude-security-scan
+
+on:
+  schedule:
+    # Quarterly, on the default branch: 1 January, April, July and October.
+    # GitHub runs a schedule as whoever last edited this line. If that is an
+    # app, name it in allowed_bots below or the scan refuses to start.
+    - cron: "23 4 1 1,4,7,10 *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  claude-security:
+    uses: boonty-io/.github/.github/workflows/claude-security-scan.yml@<sha> # main
+    permissions:
+      contents: read
+      issues: write
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    # with:
+    #   scan_effort: medium      # low, medium or high
+    #   model: opus
+    #   allowed_bots: ''         # e.g. the app that edits this file's cron line

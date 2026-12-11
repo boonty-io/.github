@@ -78,6 +78,7 @@ jobs:
       - run: test/ci-hint-post.test.sh
       - run: test/pr-status-decide.test.sh
       - run: test/pr-status.test.sh
+      - run: test/claude-security-issue.test.sh
       - run: test/seed-drift-check.test.sh
       - run: test/coauthor-check.test.sh
       - run: test/bot-review-check.test.sh

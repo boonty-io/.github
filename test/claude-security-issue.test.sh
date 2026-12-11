@@ -45,6 +45,12 @@ has 'title=Security scan left no report, 2026-12-11'; check "a cancelled or time
 decide $'verdict=fail\nfindings=0\ncritical=0\nhigh=0\nmedium=0\nlow=0' success
 has 'title=Security scan left no report, 2026-12-11'; check "verdict fail with zero findings is not read as clean" $?
 
+decide $'verdict=pass\nfindings=2\ncritical=0\nhigh=0\nmedium=1\nlow=1' success
+has 'title=Security scan: 2 findings (0 critical, 0 high, 1 medium, 1 low), 2026-12-11'; check "findings under a pass verdict still file" $?
+
+decide "$V_FIND" failure
+has 'title=Security scan left no report, 2026-12-11'; check "a failed scan with counts is no report: its counts are not a complete scan" $?
+
 # Hostile or malformed values never reach the title or run.
 decide $'verdict=fail\nfindings=3$(touch '"$work"$'/pwned)\ncritical=0\nhigh=1\nmedium=2\nlow=0' success
 [ ! -e "$work/pwned" ] && has 'title=Security scan left no report, 2026-12-11'; check "a non-integer count is no report and is not evaluated" $?
@@ -59,7 +65,7 @@ decide $'verdict=fail\nfindings=3\ncritical=0\nhigh=1\nmedium=2\nlow=0\ntitle=pw
 ! grep -q '^title=pwned' <<<"$out" && [ "$(grep -c '^title=' <<<"$out")" = 1 ]; check "an extra line cannot inject an output" $?
 
 decide "$V_FIND" success
-[ "$(wc -l <<<"$out")" = 2 ]; check "stdout is exactly file= and title=" $?
+[ "$(grep -c . <<<"$out")" = 2 ]; check "stdout is exactly file= and title=" $?
 ! grep -qiE 'cwe|exploit|payload' <<<"$body"; check "body carries no finding detail" $?
 
 echo "$((n - fail))/$n passed"

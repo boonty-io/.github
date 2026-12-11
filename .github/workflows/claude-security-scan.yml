@@ -1,0 +1,141 @@
+# claude-security-scan — a scheduled whole-repository security scan with
+# Anthropic's claude-security action, filing one terse issue per scan that has
+# findings or left no report.
+#
+# Reusable (`workflow_call`). A consumer calls it from a short
+# `.github/workflows/claude-security-scan.yml` (templates/claude-security-scan.yml)
+# on `schedule` and `workflow_dispatch`. Setup, cost and the pilot are in
+# docs/claude-security-scan.md.
+#
+# Two jobs, on purpose. The action runs with sudo and changes the runner, and
+# its docs (plugins/claude-security/CI.md, "Limits") say to keep unrelated
+# steps out of its job. So `scan` holds no write token and runs the action
+# plus one step that exports the verdict's whitelisted key=value lines. The
+# `file-issue` job, on a fresh runner, holds `issues: write` and runs our own
+# script from this workflow's own commit of boonty-io/.github.
+#
+# Trust. The action is pinned by full commit; every checkout has
+# persist-credentials: false. The verdict is data written by an agent run: the
+# export keeps only lines matching fixed patterns, and the script validates
+# them again. The issue carries counts and the run link only; the findings
+# stay in the run's job summary. Do not call this from a public repository:
+# its job summary would disclose live flaws (CI.md, "Getting started").
+name: claude-security-scan
+
+on:
+  workflow_call:
+    inputs:
+      scan_effort:
+        description: The scan's tier, low, medium or high (the action's scan_effort).
+        required: false
+        default: medium
+        type: string
+      model:
+        description: The scan's model. opus is several times cheaper than the action's default here (CI.md, "Scheduled scans").
+        required: false
+        default: opus
+        type: string
+      allowed_bots:
+        description: Apps or bots that may start a scan, comma-separated; needed when an app last edited the caller's cron line (CI.md, "Scheduled scans").
+        required: false
+        default: ''
+        type: string
+    secrets:
+      ANTHROPIC_API_KEY:
+        description: A Claude API key scoped to a workspace with a monthly spend limit.
+        required: true
+
+permissions: {}
+
+jobs:
+  scan:
+    name: claude-security-scheduled
+    runs-on: ubuntu-24.04 # the action supports GitHub-hosted Linux runners only
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    outputs:
+      verdict: ${{ steps.verdict.outputs.verdict }}
+    steps:
+      - name: Check out the repository to scan
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan
+        uses: anthropics/claude-plugins-official/plugins/claude-security@795e7de78ce245afe553d299be32b3eac3e741f0 # main, 2026-11-25
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          scan_effort: ${{ inputs.scan_effort }}
+          model: ${{ inputs.model }}
+          allowed_bots: ${{ inputs.allowed_bots }}
+          scheduled_fail_on: never
+
+      # Runs after a failed scan too (not after a cancel or a timeout, which
+      # leave the output empty: file-issue then reads "left no report").
+      - name: Export the verdict counts
+        id: verdict
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/claude-security-verdict"
+          d="EOF_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+          {
+            echo "verdict<<$d"
+            if [ -f "$file" ]; then
+              grep -E '^(verdict=(pass|fail)|(findings|critical|high|medium|low)=[0-9]{1,6})$' "$file" || true
+            fi
+            echo "$d"
+          } >> "$GITHUB_OUTPUT"
+
+  file-issue:
+    name: claude-security-issue
+    needs: scan
+    # Also after a failed, timed-out or cancelled scan: that files "left no report".
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Fail when this workflow cannot see its own commit
+        if: job.workflow_sha == ''
+        run: |
+          echo "::error::job.workflow_sha is empty, so this workflow cannot check out its own commit of boonty-io/.github"
+          exit 1
+
+      - name: Check out the script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: boonty-io/.github
+          ref: ${{ job.workflow_sha }}
+          path: shared
+          sparse-checkout: |
+            scripts/claude-security-issue.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: File the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERDICT: ${{ needs.scan.outputs.verdict }}
+          SCAN_RESULT: ${{ needs.scan.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/issue.md"
+          out="$(DATE="$(date -u +%F)" BODY_FILE="$body" bash shared/scripts/claude-security-issue.sh)"
+          file="$(printf '%s\n' "$out" | sed -n 's/^file=//p')"
+          title="$(printf '%s\n' "$out" | sed -n 's/^title=//p')"
+          if [ "$file" != true ]; then
+            echo "::notice title=claude-security::clean scan, no issue filed"
+            exit 0
+          fi
+          label=()
+          names="$(gh label list --repo "$GITHUB_REPOSITORY" --search security --json name --jq '.[].name')"
+          if grep -qx security <<<"$names"; then
+            label=(--label security)
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$body" "${label[@]}"
