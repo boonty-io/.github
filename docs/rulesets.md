@@ -192,3 +192,7 @@ This is a speed bump, not a lock:
 - While a held change waits for the owner, every apply fails red with exit 3,
   even when its own repositories applied cleanly. Read the run's annotation
   before approving the next one, and apply the held change promptly.
+
+## Code-owner review on ai-config
+
+ai-config's `Main` ruleset sets `require_code_owner_review` (ai-config#1921). Its `.github/CODEOWNERS` owns only the paths every Claude session runs as code (`hooks/`, `scripts/`, `agents/`, `skills/`, `plugins/`, `.claude-plugin/`, the plugin and skill locks, and the CODEOWNERS file), so a PR touching one of them needs an owner's approval, while docs, fragments and learnings PRs need none, as before. No release or bump workflow writes an owned path. The ruleset's admin bypass (`pull_request` mode) still lets an admin merge past the requirement; such a merge is recorded as a bypass. `test/rulesets-files.test.sh` pins the setting.
