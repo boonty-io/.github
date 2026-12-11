@@ -64,7 +64,7 @@ has 'title=Security scan left no report, 2026-12-11'; check "a total that is not
 decide $'verdict=fail\nfindings=3\ncritical=0\nhigh=1\nmedium=2' success
 has 'title=Security scan left no report, 2026-12-11'; check "a missing count is no report" $?
 
-decide $'verdict=fail\nfindings=2\nfindings=9\ncritical=0\nhigh=1\nmedium=1\nlow=0' success
+decide $'verdict=fail\nfindings=2\ncritical=0\ncritical=0\nhigh=1\nmedium=1\nlow=0' success
 has 'title=Security scan left no report, 2026-12-11'; check "a repeated key is no report" $?
 
 decide $'verdict=fail\nfindings=3\ncritical=0\nhigh=1\nmedium=2\nlow=0\ntitle=pwned' success
