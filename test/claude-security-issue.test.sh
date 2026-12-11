@@ -45,6 +45,9 @@ has 'title=Security scan left no report, 2026-12-11'; check "a cancelled or time
 decide $'verdict=fail\nfindings=0\ncritical=0\nhigh=0\nmedium=0\nlow=0' success
 has 'title=Security scan left no report, 2026-12-11'; check "verdict fail with zero findings is not read as clean" $?
 
+decide $'verdict=clean\nfindings=0\ncritical=0\nhigh=0\nmedium=0\nlow=0' success
+has 'title=Security scan left no report, 2026-12-11'; check "a verdict other than pass or fail is no report, not a silent clean" $?
+
 decide $'verdict=pass\nfindings=2\ncritical=0\nhigh=0\nmedium=1\nlow=1' success
 has 'title=Security scan: 2 findings (0 critical, 0 high, 1 medium, 1 low), 2026-12-11'; check "findings under a pass verdict still file" $?
 
