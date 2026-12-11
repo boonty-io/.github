@@ -41,6 +41,8 @@ for k in findings critical high medium low; do
 done
 [[ "${v[verdict]:-}" =~ ^(pass|fail)$ ]] || ok=false
 if $ok && [ "${v[verdict]}" = fail ] && [ "${v[findings]}" -eq 0 ]; then ok=false; fi
+# The total must be the sum of the severity counts, or the title would misstate the scan.
+if $ok && [ "${v[findings]}" -ne $((v[critical] + v[high] + v[medium] + v[low])) ]; then ok=false; fi
 
 if ! $ok; then
   title="Security scan left no report, $DATE"

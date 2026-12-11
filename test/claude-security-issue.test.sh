@@ -58,6 +58,9 @@ has 'title=Security scan left no report, 2026-12-11'; check "a failed scan with 
 decide $'verdict=fail\nfindings=3$(touch '"$work"$'/pwned)\ncritical=0\nhigh=1\nmedium=2\nlow=0' success
 [ ! -e "$work/pwned" ] && has 'title=Security scan left no report, 2026-12-11'; check "a non-integer count is no report and is not evaluated" $?
 
+decide $'verdict=pass\nfindings=0\ncritical=0\nhigh=3\nmedium=0\nlow=0' success
+has 'title=Security scan left no report, 2026-12-11'; check "a total that is not the sum of the severity counts is no report" $?
+
 decide $'verdict=fail\nfindings=3\ncritical=0\nhigh=1\nmedium=2' success
 has 'title=Security scan left no report, 2026-12-11'; check "a missing count is no report" $?
 
