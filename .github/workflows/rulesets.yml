@@ -155,7 +155,7 @@ jobs:
             echo "::error title=rulesets::.github's own rulesets are not applied by this workflow; an owner applies the change by hand (docs/rulesets.md)"
           fi
           # 4 = a ruleset requires gates/verified on a repository whose default
-          # branch lacks the gates-verify caller; nothing was read or written.
+          # branch lacks the gates-verify caller; no ruleset was read or written.
           if [ "$rc" -eq 4 ]; then
             echo "::error title=rulesets::a ruleset requires gates/verified on a repository without the gates-verify caller on its default branch; merge the caller first (docs/rulesets.md)"
           fi

@@ -310,7 +310,7 @@ if [ "$rc" = 2 ] && [ "$(caller_reads)" = 0 ]; then ok "gates/verified outside a
 # G10. two requiring rulesets in one file: one call
 jq '(.[] | select(.name=="Main") | .rules) += [{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,"required_status_checks":[{"context":"gates/verified","integration_id":15368}]}}]' "$F/desired-gates.json" > "$T/repos/demo.json"
 rc=$(run plan boonty-io "$T/repos/demo.json")
-if [ "$(caller_reads)" = 1 ]; then ok "one caller read per repository"; else ko "caller reads: $(caller_reads)"; fi
+if [ "$rc" = 2 ] && [ "$(caller_reads)" = 1 ]; then ok "one caller read per repository"; else ko "one read per repository (rc=$rc, reads: $(caller_reads))"; fi
 
 # G11. a missing caller wins over a held .github change: exit 4, nothing written anywhere
 rc=$(CALLER_MISSING=demo run apply boonty-io "$(desired desired-gates.json)" "$(self desired.json)")

@@ -13,8 +13,11 @@
 # ignored, and a live ruleset that no file names is reported "unmanaged" and
 # left alone — this never deletes. Comparison ignores order (rules by type,
 # required checks by context, bypass actors). Any failed read stops the run
-# before a write (exit 1). Needs `gh` authenticated with Administration
-# read (plan, export) or read/write (apply) on the repositories.
+# before a write (exit 1). A file that requires gates/verified in an active
+# ruleset needs the gates-verify caller on its repository's default branch:
+# when that read is a 404, plan and apply exit 4 before any ruleset is read
+# or written. Needs `gh` authenticated with Administration read (plan,
+# export) or read/write (apply), and Contents read, on the repositories.
 #
 # GitHub shows a ruleset's bypass actors only to a token that can write it:
 # with a read-only token every live ruleset looks like it has none. Set

@@ -211,10 +211,11 @@ every file with an `active` ruleset whose `required_status_checks` include
 `ref`, which means the default branch. The script prints no file body.
 
 - A 404 means the file was not found. The run names each such repository,
-  reads and writes nothing, and exits 4. A 404 can also mean the repository
-  is not reachable by the token, for example after a rename. The message says
-  so.
-- Any other failure, a 403 included, is a read error and exits 1.
+  reads and writes no ruleset, and exits 4 once every file is checked. A 404
+  can also mean the repository is not reachable by the token, for example
+  after a rename. The message says so.
+- Any other failure, a 403 included, is a read error and exits 1 at once,
+  even after a 404 was named.
 - `evaluate` and `disabled` rulesets block nothing, so they are not checked.
 
 To roll the requirement out to a repository, merge the caller to its default
