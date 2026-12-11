@@ -227,9 +227,18 @@ Exit 4 is fail-closed and covers the whole run, not just one repository. One
 repository with a missing caller stops `apply` for all of them, and turns
 every PR plan and the daily drift check red, even for unrelated changes. Exit
 4 also takes precedence over a held `.github` change (exit 3), because
-nothing is written at all. The way out is a PR that adds the caller back or
-removes the requirement from that file. That PR's own plan passes once the
-mismatch is gone.
+nothing is written at all. There are two ways out:
+
+- A `.github` PR that removes the requirement from that file. Its own plan
+  runs `main`'s script against the PR's files, so it passes once the
+  requirement is gone.
+- A PR in the target repository that adds the caller back. It triggers no
+  rulesets plan, so the check turns green at the next plan run: the daily
+  schedule, a dispatch, or the next `.github` PR.
+
+A `.github` PR that adds a requirement is checked by its own plan, since
+`main`'s script reads the PR's files. A change to this script is first
+exercised by the plans after it merges.
 
 Known limit: the check is conservative for queue entries. On a merge-queue
 entry, `merge_group` runs the caller from the queue commit, not from the
