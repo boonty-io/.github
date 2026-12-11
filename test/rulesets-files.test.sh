@@ -186,7 +186,7 @@ co='{"name":"Main","enforcement":"active","conditions":{"ref_name":{"include":["
 jq -n --argjson r "$co" '[$r]' > "$cx"
 if code_owner_on_main_ok "$cx"; then ok "control: a correct code-owner rule passes"; else ko "control: a correct code-owner rule is refused"; fi
 for f in '.parameters.require_code_owner_review = false' '.enforcement = "evaluate"' '.conditions.ref_name.include = ["refs/heads/staging"]' '.type = "required_status_checks"'; do
-  case "$f" in .type*) jq -n --argjson r "$co" "[\$r | .rules[0]$f]" > "$cx" ;; .param*) jq -n --argjson r "$co" "[\$r | .rules[0]$f]" > "$cx" ;; *) jq -n --argjson r "$co" "[\$r | $f]" > "$cx" ;; esac
+  case "$f" in .type* | .param*) jq -n --argjson r "$co" "[\$r | .rules[0]$f]" > "$cx" ;; *) jq -n --argjson r "$co" "[\$r | $f]" > "$cx" ;; esac
   if code_owner_on_main_ok "$cx"; then ko "control: code-owner check passed with $f"; else ok "control: code-owner check refused $f"; fi
 done
 rm -f "$cx"
