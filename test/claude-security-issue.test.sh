@@ -61,6 +61,9 @@ decide $'verdict=fail\nfindings=3$(touch '"$work"$'/pwned)\ncritical=0\nhigh=1\n
 decide $'verdict=pass\nfindings=0\ncritical=0\nhigh=3\nmedium=0\nlow=0' success
 has 'title=Security scan left no report, 2026-12-11'; check "a total that is not the sum of the severity counts is no report" $?
 
+decide $'verdict=fail\nfindings=08\ncritical=0\nhigh=08\nmedium=0\nlow=0' success
+[ "$rc" = 0 ] && has 'title=Security scan left no report, 2026-12-11'; check "a count with a leading zero is no report, not a crash" $?
+
 decide $'verdict=fail\nfindings=3\ncritical=0\nhigh=1\nmedium=2' success
 has 'title=Security scan left no report, 2026-12-11'; check "a missing count is no report" $?
 

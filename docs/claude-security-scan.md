@@ -9,7 +9,7 @@ It does not run per pull request: a whole-repository scan can take hours and cos
 One issue per scan, in the scanned repository, with the `security` label when the repository has one:
 
 - **`Security scan: N findings (C critical, H high, M medium, L low), <date>`** when the scan completed with findings.
-- **`Security scan left no report, <date>`** when the scan failed, timed out or was cancelled, or wrote a verdict the workflow could not read.
+- **`Security scan left no report, <date>`** when the scan failed, timed out or was cancelled, or wrote a verdict the workflow could not read. A scan that refuses a public repository, or that a newer run replaces while it waits in the queue, counts as failed or cancelled and files this too.
 - Nothing when the scan completed with `verdict=pass` and zero findings.
 
 The issue carries the counts and the run link, never a finding's text. The findings are in the run's **job summary**, which only people with access to the repository can read. Triage them there, and keep each finding's detail out of the issue, its comments, branch names, commits and PR text (ai-config `shared/43-gitflow.md`, security row): a fix PR says `Refs:` the issue.

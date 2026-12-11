@@ -37,7 +37,8 @@ while IFS= read -r line; do
 done <<<"${VERDICT:-}"
 
 for k in findings critical high medium low; do
-  [[ "${v[$k]:-}" =~ ^[0-9]{1,6}$ ]] || ok=false
+  # No leading zero: bash arithmetic would read 08 as a bad octal and abort.
+  [[ "${v[$k]:-}" =~ ^(0|[1-9][0-9]{0,5})$ ]] || ok=false
 done
 [[ "${v[verdict]:-}" =~ ^(pass|fail)$ ]] || ok=false
 if $ok && [ "${v[verdict]}" = fail ] && [ "${v[findings]}" -eq 0 ]; then ok=false; fi
