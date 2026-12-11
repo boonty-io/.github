@@ -74,6 +74,12 @@ schedule - rulesets-plan,plan,1,RULESETS_PLAN_APP_ID,RULESETS_PLAN_APP_PRIVATE_K
 workflow_dispatch plan rulesets-plan,plan,1,RULESETS_PLAN_APP_ID,RULESETS_PLAN_APP_PRIVATE_KEY,read
 TABLE
 
+# Every token, plan and apply alike, can read the gates-verify caller: the
+# mint step is shared, so one literal line covers both.
+mint="$(awk '/create-github-app-token@/{f=1} f&&/^      - name:/&&!/Mint/{exit} f' "$wf")"
+if grep -qE '^ +permission-contents: read$' <<<"$mint"; then ok "the token can read contents (caller check)"; else ko "the mint step lacks permission-contents: read"; fi
+if grep -q 'rc" -eq 4' "$wf" && grep -q '::error title=rulesets::a ruleset requires gates/verified' "$wf"; then ok "exit 4 is reported as an error"; else ko "no ::error for exit 4"; fi
+
 # Concurrency: an apply waiting for its reviewer is never superseded by a
 # plan (a pending run in a group replaces the older pending one).
 E_GROUP="$(sed -nE 's/^  group: rulesets-\$\{\{ (.*) \}\} *$/\1/p' "$wf")"

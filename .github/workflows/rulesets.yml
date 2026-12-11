@@ -120,6 +120,9 @@ jobs:
           private-key: ${{ (github.event_name == 'push' || inputs.mode == 'apply') && secrets.RULESETS_APP_PRIVATE_KEY || secrets.RULESETS_PLAN_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           permission-administration: ${{ (github.event_name == 'push' || inputs.mode == 'apply') && 'write' || 'read' }}
+          # rulesets.sh reads one fixed path, .github/workflows/gates-verify.yml,
+          # to check that a repository requiring gates/verified has the caller.
+          permission-contents: read
 
       - name: Plan or apply
         env:
@@ -150,6 +153,11 @@ jobs:
           # other repository applied. An owner applies it by hand.
           if [ "$rc" -eq 3 ]; then
             echo "::error title=rulesets::.github's own rulesets are not applied by this workflow; an owner applies the change by hand (docs/rulesets.md)"
+          fi
+          # 4 = a ruleset requires gates/verified on a repository whose default
+          # branch lacks the gates-verify caller; no ruleset was read or written.
+          if [ "$rc" -eq 4 ]; then
+            echo "::error title=rulesets::a ruleset requires gates/verified on a repository without the gates-verify caller on its default branch; merge the caller first (docs/rulesets.md)"
           fi
           exit "$rc"
 

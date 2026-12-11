@@ -13,8 +13,11 @@
 # ignored, and a live ruleset that no file names is reported "unmanaged" and
 # left alone — this never deletes. Comparison ignores order (rules by type,
 # required checks by context, bypass actors). Any failed read stops the run
-# before a write (exit 1). Needs `gh` authenticated with Administration
-# read (plan, export) or read/write (apply) on the repositories.
+# before a write (exit 1). A file that requires gates/verified in an active
+# ruleset needs the gates-verify caller on its repository's default branch:
+# when that read is a 404, plan and apply exit 4 before any ruleset is read
+# or written. Needs `gh` authenticated with Administration read (plan,
+# export) or read/write (apply), and Contents read, on the repositories.
 #
 # GitHub shows a ruleset's bypass actors only to a token that can write it:
 # with a read-only token every live ruleset looks like it has none. Set
@@ -109,6 +112,25 @@ view() { if [ -n "$skip_bypass" ]; then jq -cS 'del(.bypass_actors)'; else jq -c
 
 owner="$1"; shift
 for f in "$@"; do check_file "$f"; done   # every file is valid before any call
+
+# A ruleset that requires gates/verified needs the gates-verify caller on the
+# repository's default branch: pull_request_target runs that copy, and nothing
+# else posts the context, so without it every PR waits forever. Only active
+# rulesets block. Every file is checked before any ruleset read or write; a
+# 404 is "missing", any other failure is a read error (exit 1).
+missing=0
+for f in "$@"; do
+  jq -e 'any(.[]; .enforcement == "active" and any(.rules[]?; .type == "required_status_checks"
+    and any(.parameters.required_status_checks[]?; .context == "gates/verified")))' "$f" >/dev/null || continue
+  repo="$owner/$(basename "$f" .json)"
+  if ! err="$(gh api "repos/$repo/contents/.github/workflows/gates-verify.yml" --silent 2>&1)"; then
+    case "$err" in
+      *"HTTP 404"*) echo "error: $repo: a ruleset requires gates/verified, but .github/workflows/gates-verify.yml was not found on its default branch (missing caller, or a repository the token cannot reach; docs/merge-by-github.md)" >&2; missing=1 ;;
+      *) echo "error: could not read the gates-verify caller of $repo: $err" >&2; exit 1 ;;
+    esac
+  fi
+done
+[ "$missing" -eq 0 ] || exit 4
 
 drift=0; held=0
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
