@@ -198,3 +198,44 @@ This is a speed bump, not a lock:
 ai-config's `Main` ruleset sets `require_code_owner_review` (ai-config#1921). Its `.github/CODEOWNERS` owns the code Claude sessions run and the files that decide what runs: `hooks/`, `scripts/`, `agents/`, `skills/`, `plugins/`, `commands/`, `manifests/`, `actions/`, `.claude/`, `.claude-plugin/`, `.husky/`, `.npmrc`, `.github/scripts/`, the plugin and skill locks and the CODEOWNERS file. A PR touching one of them needs an owner's approval; docs, fragments and learnings PRs need none, as before. `package.json`, the lockfile, `.github/workflows/`, `.github/actions/` and `.github/dependabot.yml` stay unowned because Dependabot edits the first four every week: a change there, including one to the auto-merge and gating workflows, still lands without a code owner. On 2026-12-11 no release or bump workflow wrote an owned path (checked with `git grep -n "git push\|contents:" .github/workflows/release.yml .github/workflows/plugin-pin.yml` in ai-config, and `gh pr view <n> --json files` on the `app/boonty-automation` PRs among its last 60 merges); a new workflow that does will wait on an owner.
 
 The bypass actors of `Main` (organization and enterprise owners, the admin role, in `pull_request` mode) can still merge past the requirement. For them this is detection, not prevention: GitHub records the bypass on the PR, and nothing alerts on it. `test/rulesets-files.test.sh` pins the setting; it does not prove the rule binds. After the apply, a throwaway PR touching `hooks/` must show its merge blocked until an owner approves.
+
+## Requiring gates/verified needs the caller first
+
+`gates/verified` is posted only by a repository's
+`.github/workflows/gates-verify.yml` caller, and `pull_request_target` runs
+the copy on the default branch (`docs/merge-by-github.md`). A ruleset that
+requires the context on a repository without that copy makes every PR there
+wait forever. So, before any ruleset read or write, `plan` and `apply` check
+every file with an `active` ruleset whose `required_status_checks` include
+`gates/verified`. Each such file costs one read of that one path, with no
+`ref`, which means the default branch. The script prints no file body.
+
+- A 404 means the file was not found. The run names each such repository,
+  reads and writes nothing, and exits 4. A 404 can also mean the repository
+  is not reachable by the token, for example after a rename. The message says
+  so.
+- Any other failure, a 403 included, is a read error and exits 1.
+- `evaluate` and `disabled` rulesets block nothing, so they are not checked.
+
+To roll the requirement out to a repository, merge the caller to its default
+branch first, then the ruleset change. For a repository whose integration
+branch is not its default branch (docs: `staging` against `main`), that means
+after the next delivery to the default branch.
+
+Exit 4 is fail-closed and covers the whole run, not just one repository. One
+repository with a missing caller stops `apply` for all of them, and turns
+every PR plan and the daily drift check red, even for unrelated changes. Exit
+4 also takes precedence over a held `.github` change (exit 3), because
+nothing is written at all. The way out is a PR that adds the caller back or
+removes the requirement from that file. That PR's own plan passes once the
+mismatch is gone.
+
+Known limit: the check is conservative for queue entries. On a merge-queue
+entry, `merge_group` runs the caller from the queue commit, not from the
+default branch. A requirement that only a merge queue would exercise still
+asks for the default-branch caller.
+
+Both tokens, plan and apply, are minted with `permission-contents: read` for
+this check. The GitHub Apps `boonty-rulesets-read` and `boonty-rulesets`
+must grant Contents: read. Without it, minting the token fails and the
+workflow stops before running anything.

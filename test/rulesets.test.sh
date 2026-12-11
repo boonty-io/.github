@@ -27,6 +27,12 @@ done
 [ -z "${FAIL_GET:-}" ] || { [ "$method" = GET ] && { echo "HTTP 404" >&2; exit 1; }; }
 [ -z "${FAIL_ONE:-}" ] || { [ "$method $path" = "GET repos/boonty-io/demo/rulesets/12" ] && { echo "HTTP 500" >&2; exit 1; }; }
 case "$method $path" in
+  "GET repos/boonty-io/"*"/contents/.github/workflows/gates-verify.yml")
+    r="${path#repos/boonty-io/}"; r="${r%%/*}"
+    case " ${CALLER_MISSING:-} " in *" $r "*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; esac
+    case " ${CALLER_ERROR:-} " in *" $r "*) echo "gh: Server Error (HTTP 500)" >&2; exit 1 ;; esac
+    case " ${CALLER_FORBIDDEN:-} " in *" $r "*) echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1 ;; esac
+    echo '{}' ;;
   "GET repos/boonty-io/.github/environments/"*/deployment-branch-policies)
     n="${path#repos/boonty-io/.github/environments/}"; cat "$EFIX/env-${n%/deployment-branch-policies}-policies.json" ;;
   "GET repos/boonty-io/.github/environments/"*) cat "$EFIX/env-${path##*/}.json" ;;
@@ -248,6 +254,67 @@ if [ "$rc" = 3 ] && grep -q '^.GitHub/Staging: update (held' "$T/out" && ! grep 
 # S6. plan is unchanged for .github: drift exit 2, nothing held, nothing written
 rc=$(run plan boonty-io "$(self desired.json)")
 if [ "$rc" = 2 ] && grep -qx '.github/Staging: update' "$T/out" && ! grep -q 'held' "$T/out" && ! grep -qE -- '-X (PUT|POST|DELETE)' "$LOG"; then ok "plan of .github unchanged"; else ko "plan .github (rc=$rc)"; fi
+
+# G. a ruleset that requires gates/verified needs the gates-verify caller on
+#    the repository's default branch (the copy pull_request_target runs):
+#    otherwise every PR there waits forever. Checked before any ruleset read.
+caller_reads() { grep -c 'contents/.github/workflows/gates-verify.yml' "$LOG"; }
+
+# G1. caller present: plan and apply behave as without the guard
+rc=$(run plan boonty-io "$(desired desired-gates.json)")
+if [ "$rc" = 2 ] && grep -qx 'demo/Staging: update' "$T/out" && [ "$(caller_reads)" = 1 ]; then ok "caller present: plan as usual"; else ko "caller present plan (rc=$rc)"; fi
+rc=$(run apply boonty-io "$(desired desired-gates.json)")
+if [ "$rc" = 0 ] && [ -f "$T/put-12.json" ] && [ -f "$T/post-New.json" ]; then ok "caller present: apply writes"; else ko "caller present apply (rc=$rc)"; fi
+
+# G2. caller missing (404): exit 4, the error names the repository, no ruleset read, no write
+rc=$(CALLER_MISSING=demo run plan boonty-io "$(desired desired-gates.json)")
+if [ "$rc" = 4 ] && grep -q '^error: boonty-io/demo: a ruleset requires gates/verified, but .github/workflows/gates-verify.yml was not found on its default branch' "$T/out" \
+   && ! grep -q '/rulesets' "$LOG"; then ok "caller missing: plan refuses with exit 4"; else ko "caller missing plan (rc=$rc)"; fi
+rc=$(CALLER_MISSING=demo run apply boonty-io "$(desired desired-gates.json)")
+if [ "$rc" = 4 ] && ! grep -qE -- '-X (PUT|POST)' "$LOG"; then ok "caller missing: apply refuses, writes nothing"; else ko "caller missing apply (rc=$rc)"; fi
+
+# G3. any other read error is a read error: exit 1, never "missing", no write
+rc=$(CALLER_ERROR=demo run apply boonty-io "$(desired desired-gates.json)")
+if [ "$rc" = 1 ] && ! grep -q 'was not found on its default branch' "$T/out" && ! grep -qE -- '-X (PUT|POST)' "$LOG"; then ok "caller read error exits 1"; else ko "caller read error (rc=$rc)"; fi
+
+# G4. a ruleset that is not active blocks nothing: its caller is not checked
+rc=$(CALLER_MISSING=demo run plan boonty-io "$(desired desired-gates-evaluate.json)")
+if [ "$rc" = 2 ] && [ "$(caller_reads)" = 0 ]; then ok "evaluate ruleset: caller not checked"; else ko "evaluate ruleset (rc=$rc)"; fi
+
+# G5. no gates/verified: the caller is not checked
+rc=$(CALLER_MISSING=demo run apply boonty-io "$(desired desired.json)")
+if [ "$rc" = 0 ] && [ "$(caller_reads)" = 0 ]; then ok "no gates/verified: caller not checked"; else ko "no gates/verified (rc=$rc)"; fi
+
+# G6. every caller is checked before any write: a later file missing its
+#     caller stops the whole run, the earlier repository included
+cp "$F/desired-gates.json" "$T/repos/other.json"
+rc=$(CALLER_MISSING=other run apply boonty-io "$(desired desired-gates.json)" "$T/repos/other.json")
+if [ "$rc" = 4 ] && grep -q '^error: boonty-io/other:' "$T/out" && ! grep -q 'boonty-io/demo: a ruleset' "$T/out" \
+   && ! grep -qE -- '-X (PUT|POST)' "$LOG"; then ok "a missing caller anywhere stops the run before any write"; else ko "check before write (rc=$rc)"; fi
+
+# G7. a 403 (the token lacks Contents: read) is a read error, never "missing"
+rc=$(CALLER_FORBIDDEN=demo run plan boonty-io "$(desired desired-gates.json)")
+if [ "$rc" = 1 ] && grep -q 'HTTP 403' "$T/out" && ! grep -q 'was not found' "$T/out"; then ok "403 exits 1"; else ko "403 (rc=$rc)"; fi
+
+# G8. every missing caller is reported, not only the first
+rc=$(CALLER_MISSING="demo other" run plan boonty-io "$(desired desired-gates.json)" "$T/repos/other.json")
+if [ "$rc" = 4 ] && grep -q '^error: boonty-io/demo:' "$T/out" && grep -q '^error: boonty-io/other:' "$T/out"; then ok "every missing caller reported"; else ko "all missing reported (rc=$rc)"; fi
+
+# G9. the match is structural: gates/verified in a ruleset name or in a
+#     non-status rule requires nothing, so the caller is not checked
+jq '(.[] | select(.name=="Staging")) |= (.name = "gates/verified" | .rules += [{"type":"required_deployments","parameters":{"required_deployment_environments":["gates/verified"]}}])' "$F/desired.json" > "$T/named.json"
+cp "$T/named.json" "$T/repos/demo.json"
+rc=$(CALLER_MISSING=demo run plan boonty-io "$T/repos/demo.json")
+if [ "$rc" = 2 ] && [ "$(caller_reads)" = 0 ]; then ok "gates/verified outside a status rule: caller not checked"; else ko "structural match (rc=$rc)"; fi
+
+# G10. two requiring rulesets in one file: one call
+jq '(.[] | select(.name=="Main") | .rules) += [{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,"required_status_checks":[{"context":"gates/verified","integration_id":15368}]}}]' "$F/desired-gates.json" > "$T/repos/demo.json"
+rc=$(run plan boonty-io "$T/repos/demo.json")
+if [ "$(caller_reads)" = 1 ]; then ok "one caller read per repository"; else ko "caller reads: $(caller_reads)"; fi
+
+# G11. a missing caller wins over a held .github change: exit 4, nothing written anywhere
+rc=$(CALLER_MISSING=demo run apply boonty-io "$(desired desired-gates.json)" "$(self desired.json)")
+if [ "$rc" = 4 ] && ! grep -qE -- '-X (PUT|POST)' "$LOG"; then ok "missing caller wins over held .github"; else ko "4 over 3 (rc=$rc)"; fi
 
 echo; echo "$((n - fail))/$n passed"
 [ "$fail" -eq 0 ]
