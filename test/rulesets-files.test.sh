@@ -169,5 +169,27 @@ for inc in refs/heads/staging 'refs/heads/main-*' 'refs/heads/release/*'; do
   if [ -z "$(main_checks "$fx")" ]; then ok "main_checks ignores include=$inc"; else ko "main_checks matched include=$inc"; fi
 done
 
+# ai-config main requires a code owner's review (ai-config#1921): its
+# .github/CODEOWNERS owns the paths every Claude session runs as code, and an
+# owner's approval binds only through an active ruleset on main with
+# require_code_owner_review. Docs paths have no owner, so they need none.
+code_owner_on_main_ok() { # code_owner_on_main_ok <file>
+  jq -e '[.[] | select(.enforcement == "active")
+    | select(.conditions.ref_name.include | index("refs/heads/main"))
+    | .rules[] | select(.type == "pull_request")
+    | select(.parameters.require_code_owner_review == true)] | length > 0' "$1" >/dev/null
+}
+if code_owner_on_main_ok rulesets/repos/ai-config.json; then ok "ai-config main requires code-owner review"
+else ko "ai-config main does not require code-owner review"; fi
+cx="$(mktemp)"
+co='{"name":"Main","enforcement":"active","conditions":{"ref_name":{"include":["refs/heads/main"],"exclude":[]}},"rules":[{"type":"pull_request","parameters":{"require_code_owner_review":true}}]}'
+jq -n --argjson r "$co" '[$r]' > "$cx"
+if code_owner_on_main_ok "$cx"; then ok "control: a correct code-owner rule passes"; else ko "control: a correct code-owner rule is refused"; fi
+for f in '.parameters.require_code_owner_review = false' '.enforcement = "evaluate"' '.conditions.ref_name.include = ["refs/heads/staging"]' '.type = "required_status_checks"'; do
+  case "$f" in .type* | .param*) jq -n --argjson r "$co" "[\$r | .rules[0]$f]" > "$cx" ;; *) jq -n --argjson r "$co" "[\$r | $f]" > "$cx" ;; esac
+  if code_owner_on_main_ok "$cx"; then ko "control: code-owner check passed with $f"; else ok "control: code-owner check refused $f"; fi
+done
+rm -f "$cx"
+
 echo; [ "$fail" -eq 0 ] && echo "all passed" || echo "$fail failed"
 [ "$fail" -eq 0 ]
