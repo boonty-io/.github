@@ -57,7 +57,9 @@
 # base main, head in this repository, title `docs(shared-learnings): …`, a
 # complete file list (its length is GitHub's changed_files: pulls/files stops
 # at 3000), and every path and every renamed-from path one file directly
-# under shared-learnings/ ending .md, with no newline. There is no delivery
+# under shared-learnings/ ending .md, with no newline. Also `success` for a
+# crm release PR opened by the boonty-automation App (exempt_release below;
+# docs/merge-by-github.md). There is no delivery
 # exemption: gates/verified is required on integration branches only, never
 # on a main fed by a staging→main PR (docs/merge-by-github.md).
 set -euo pipefail
@@ -121,6 +123,45 @@ RULES='
     | (.repo != "boonty-io/.github"
        and .cross_repo == false
        and .head_ref == "chore/bump-boonty-github");
+  # crm release PR (crm .github/workflows/release.yml, crm D58), on the facts:
+  # opened by the boonty-automation App (a login with a slash is no user
+  # account), branch release/<run>-<attempt>, title naming one version, into
+  # main, not a fork. A writer can still push to that branch, so the content
+  # is held to the release shape: package.json changes its version line and
+  # nothing else, to the title version; CHANGELOG.md only gains lines,
+  # among them the heading of that version; src/lib/whats-new.json only gains
+  # lines; changelog fragments under changes/ are only removed. No rename,
+  # no other file. What it lets through unreviewed is added text in the two
+  # data files.
+  def release_version:
+    (.title | capture("\\Achore\\(release\\): v(?<v>[0-9]+\\.[0-9]+\\.[0-9]+)\\z").v);
+  def changed_lines: [.patch | split("\n")[] | select(test("\\A[-+]"))];
+  def release_file_ok($v):
+    .previous_filename == null
+    and ((.filename == "CHANGELOG.md" and .status == "modified" and .deletions == 0
+          and (.patch | type) == "string"
+          and any(.patch | split("\n")[]; startswith("+## " + $v + " ")))
+      or (.filename == "src/lib/whats-new.json" and .status == "modified" and .deletions == 0)
+      or (.filename == "package.json" and .status == "modified"
+          and .additions == 1 and .deletions == 1 and (.patch | type) == "string"
+          and (changed_lines
+               | length == 2
+                 and (.[0] | test("\\A-  \"version\": \"[0-9]+\\.[0-9]+\\.[0-9]+\",\\z"))
+                 and .[1] == ("+  \"version\": \"" + $v + "\",")))
+      or ((.filename | test("\\Achanges/[^\n]+\\.md\\z")) and .filename != "changes/README.md"
+          and .status == "removed" and .additions == 0));
+  def exempt_release($base):
+    release_version as $v
+    | (.repo == "boonty-io/crm"
+       and $base == "main"
+       and .cross_repo == false
+       and .author == "app/boonty-automation"
+       and (.head_ref | test("\\Arelease/[0-9]+-[0-9]+\\z"))
+       and (.files | type) == "array"
+       and (.files | length) > 0
+       and (.files | length) == .changed_files
+       and ([.files[] | select(.filename == "package.json")] | length) == 1
+       and all(.files[]; release_file_ok($v)));
 '
 
 out() { # out <state> <description>
@@ -147,6 +188,10 @@ body="$(jq -r --arg m "$MARKER" --rawfile w "$writers" '
   if [ "$bump_ok" = true ] && [ -n "$facts" ] && [ -s "$facts" ] &&
      jq -e "$RULES exempt_pin_bump" "$facts" >/dev/null 2>&1; then
     out success "exempt: boonty-io/.github pin bump to $(jq -r "$RULES pin_bump_sha" "$facts" | cut -c1-12) reproduced by pin-bump.sh"
+  fi
+  if [ -n "$facts" ] && [ -s "$facts" ] &&
+     jq -e --arg base "$base" "$RULES exempt_release(\$base)" "$facts" >/dev/null 2>&1; then
+    out success "exempt: crm release v$(jq -r "$RULES release_version" "$facts") by boonty-automation, $(jq -r '.files | length' "$facts") file(s), no gate receipt needed"
   fi
   out pending "no gate receipt on this PR yet (boonty-ai gate publish)"
 }

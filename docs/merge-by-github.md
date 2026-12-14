@@ -83,6 +83,28 @@ The files endpoint reports paths, not file modes, so a symbolic link named
 `shared-learnings/x.md` would match too. That needs write access and adds
 nothing over the trust level above.
 
+**crm release PRs.** crm's `release.yml` (crm D58) lands each release commit
+through a PR that the boonty-automation App opens, so no gate runs on it. With
+no writer's receipt on the PR, `gates/verified` is `success` for such a PR
+when all of these hold, read off the API and tied to the head the run checks:
+
+- the repository is `boonty-io/crm`, the base is `main`, the head is not a
+  fork, and the author is `app/boonty-automation`, which only the App's token
+  can be;
+- the branch is `release/<digits>-<digits>` and the title is
+  `chore(release): vX.Y.Z`;
+- the file list is complete, has exactly one `package.json`, and no file is a
+  rename;
+- `package.json` changes one line, its `"version"`, to the title's version;
+- `CHANGELOG.md` only gains lines, among them the `## X.Y.Z ` heading;
+- `src/lib/whats-new.json`, if present, only gains lines;
+- every other file is a `changes/**.md` fragment (never `changes/README.md`)
+  that is removed.
+
+A writer can push to the App's branch. The shape limits what that gets past
+review to text added to `CHANGELOG.md` and `src/lib/whats-new.json`. That is
+the residual risk, and the same trust level as above.
+
 **Lean receipts.** A docs-only PR on ai-config's lean lane (`shared/45`)
 carries `code-review` only. From boonty-io/ai-config#1520 on, `boonty-ai gate
 publish` posts a receipt for it with `"roster": "lean"` and
