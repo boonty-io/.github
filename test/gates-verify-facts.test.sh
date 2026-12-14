@@ -14,16 +14,21 @@ mkdir -p "$work/bin"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  "pr view "*"--json title,isCrossRepository,changedFiles,headRefOid,headRefName"*)
+  "pr view "*"--json title,isCrossRepository,changedFiles,headRefOid,headRefName,author"*)
     [ "${STUB_VIEW_FAIL:-}" = 1 ] && exit 1
-    printf '{"title":"docs(shared-learnings): add x","isCrossRepository":false,"changedFiles":2,"headRefOid":"%s","headRefName":"docs/learning-x"}\n' "$STUB_VIEW_HEAD" ;;
+    printf '{"title":"docs(shared-learnings): add x","isCrossRepository":false,"changedFiles":3,"headRefOid":"%s","headRefName":"docs/learning-x","author":{"login":"app/boonty-automation","is_bot":true}}\n' "$STUB_VIEW_HEAD" ;;
   "pr view "*"--json headRefOid --jq .headRefOid"*)
     [ "${STUB_AGAIN_FAIL:-}" = 1 ] && exit 1
     echo "$STUB_AGAIN_HEAD" ;;
   "api repos/"*"/pulls/"*"/files --paginate"*)
-    echo '{"filename":"shared-learnings/a.md","previous_filename":null}'
+    # Raw pulls/files entries, filtered by the script's own --jq as gh would.
+    filter=""; prev=""; for a in "$@"; do [ "$prev" = --jq ] && filter="$a"; prev="$a"; done
+    page1='[{"filename":"shared-learnings/a.md","status":"modified","additions":1,"deletions":0,"changes":1,"sha":"x","patch":"@@ -1 +1 @@\n+a"}]'
+    page2='[{"filename":"shared-learnings/b.md","previous_filename":"shared-learnings/c.md","status":"renamed","additions":0,"deletions":0,"changes":0,"sha":"y"},
+            {"filename":"package.json","status":"modified","additions":1,"deletions":1,"changes":2,"sha":"z","patch":"@@ -1 +1 @@\n-v1\n+v2"}]'
+    jq -c "$filter" <<<"$page1"
     [ "${STUB_FILES_FAIL:-}" = 1 ] && exit 1
-    echo '{"filename":"shared-learnings/b.md","previous_filename":"shared-learnings/c.md"}' ;;
+    jq -c "$filter" <<<"$page2" ;;
   *) echo "stub gh: unexpected call: $*" >&2; exit 99 ;;
 esac
 STUB
@@ -40,9 +45,10 @@ case_() { # <name> <want: facts|none> [VAR=value ...]
   if [ "$want" = facts ]; then
     [ "$rc" = 0 ] && [ "$printed" = "$work/facts.json" ] &&
       jq -e '.repo == "boonty-io/ai-config" and .title == "docs(shared-learnings): add x" and .head_ref == "docs/learning-x"
-             and .cross_repo == false and .changed_files == 2
-             and .files == [{"filename":"shared-learnings/a.md","previous_filename":null},
-                            {"filename":"shared-learnings/b.md","previous_filename":"shared-learnings/c.md"}]' \
+             and .cross_repo == false and .changed_files == 3 and .author == "app/boonty-automation"
+             and .files == [{"filename":"shared-learnings/a.md","previous_filename":null,"status":"modified","additions":1,"deletions":0,"patch":null},
+                            {"filename":"shared-learnings/b.md","previous_filename":"shared-learnings/c.md","status":"renamed","additions":0,"deletions":0,"patch":null},
+                            {"filename":"package.json","previous_filename":null,"status":"modified","additions":1,"deletions":1,"patch":"@@ -1 +1 @@\n-v1\n+v2"}]' \
         "$work/facts.json" >/dev/null 2>&1 || ok=0
   else
     [ "$rc" = 0 ] && [ -z "$printed" ] && [ ! -e "$work/facts.json" ] || ok=0
