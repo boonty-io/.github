@@ -222,6 +222,10 @@ expectf none.json main release-fragment-additions.json pending 'no gate receipt'
 expectf none.json main release-rename.json pending 'no gate receipt'
 expectf none.json main release-truncated.json pending 'no gate receipt'
 expectf none.json main release-files-object.json pending 'no gate receipt'
+# an object of four valid entries has the right length: only the array check refuses it
+expectf none.json main release-files-object-complete.json pending 'no gate receipt'
+# a fragment that loses lines but stays: only the removed status refuses it
+expectf none.json main release-fragment-modified.json pending 'no gate receipt'
 # a writer's receipt is judged as a receipt, whatever the facts say
 expectf gate-fail.json main release.json failure 'code-review'
 # output is exactly key=value lines: the description cannot inject a second line
