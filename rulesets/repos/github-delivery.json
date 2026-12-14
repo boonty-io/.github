@@ -71,6 +71,10 @@
             {
               "context": "test",
               "integration_id": 15368
+            },
+            {
+              "context": "gates/verified",
+              "integration_id": 15368
             }
           ]
         }

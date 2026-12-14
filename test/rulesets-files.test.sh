@@ -7,7 +7,8 @@
 #    so a delivery PR (staging→main, develop→main) is not blocked. A
 #    ~DEFAULT_BRANCH include is not checked.
 #  - the staging rulesets of api-pos, api-webapp, api-core, webapp-admin,
-#    webapp-business and webapp-core require it.
+#    webapp-business and webapp-core require it, and github-delivery's
+#    default-branch ruleset does.
 # Run: test/rulesets-files.test.sh
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
@@ -54,6 +55,11 @@ for r in api-pos api-webapp api-core webapp-admin webapp-business webapp-core; d
   if checks "rulesets/repos/$r.json" refs/heads/staging | grep -qx 'gates/verified 15368'; then ok "$r staging requires gates/verified"
   else ko "$r staging does not require gates/verified pinned to 15368"; fi
 done
+
+# github-delivery has no staging: its default branch is its integration branch,
+# reached by a ~DEFAULT_BRANCH include (main_checks).
+if main_checks rulesets/repos/github-delivery.json | grep -qx 'gates/verified 15368'; then ok "github-delivery main requires gates/verified"
+else ko "github-delivery main does not require gates/verified pinned to 15368"; fi
 
 # coauthor-check (docs/coauthor-check.md): required on the pilots' staging,
 # pinned to GitHub Actions, and never on a ruleset reaching main (main_checks), whose

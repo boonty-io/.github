@@ -137,8 +137,8 @@ ai-config's own dependencies, or any edit beyond the version, leaves the PR
 step 1 below) before this workflow requests it, or the workflow fails at startup.
 
 **Where it is required.** Require `gates/verified` on each repository's
-integration branch only (`staging`; `main` for ai-config, this repository and
-pos-android-e2e_autotests; `develop` for pos-app-android). Never require it
+integration branch only (`staging`; `main` for ai-config, this repository,
+pos-android-e2e_autotests and github-delivery; `develop` for pos-app-android). Never require it
 on a `main` that a `staging`→`main` delivery PR feeds: there is no delivery
 exemption, so the delivery PR would wait forever. A consequence, by design:
 hotfix PRs into such a `main` are not held by this check.
