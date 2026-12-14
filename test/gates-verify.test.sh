@@ -197,6 +197,8 @@ expectf none.json main release-branch-prefix.json pending 'no gate receipt'
 expectf none.json main release-title-suffix.json pending 'no gate receipt'
 expectf none.json main release-title-prerelease.json pending 'no gate receipt'
 expectf none.json main release-title-mismatch.json pending 'no gate receipt'
+# title and CHANGELOG heading agree on v2.96.5, package.json still moves to 2.96.4
+expectf none.json main release-pkg-version-mismatch.json pending 'no gate receipt'
 expectf none.json main release-pkg-counts.json pending 'no gate receipt'
 expectf none.json main release-pkg-extra-line.json pending 'no gate receipt'
 expectf none.json main release-pkg-other-line.json pending 'no gate receipt'
