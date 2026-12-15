@@ -219,7 +219,7 @@ bad="$(jq -r '.[] | .name as $n | .rules[] | select(.type == "required_status_ch
   | .parameters.required_status_checks[] | select(.context == "base-guard / base-guard" and .integration_id != 15368)
   | "\(input_filename) \($n)"' "${files[@]}")"
 if [ -z "$bad" ]; then ok "every base-guard / base-guard is pinned to integration 15368"; else ko "base-guard not pinned to 15368: $bad"; fi
-bx="$(mktemp)"
+bx="$(mktemp)"; trap 'rm -f "$fx" "$bx"' EXIT
 bg='{"name":"Main","enforcement":"active","conditions":{"ref_name":{"include":["refs/heads/main"],"exclude":[]}},"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"base-guard / base-guard","integration_id":15368}]}}]}'
 jq -n --argjson r "$bg" '[$r]' > "$bx"
 if base_guard_ok "$bx"; then ok "control: a main ruleset requiring base-guard passes"; else ko "control: a correct base-guard rule is refused"; fi
