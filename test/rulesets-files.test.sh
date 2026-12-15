@@ -9,6 +9,8 @@
 #  - the staging rulesets of api-pos, api-webapp, api-core, webapp-admin,
 #    webapp-business and webapp-core require it, and github-delivery's
 #    default-branch ruleset does.
+#  - `base-guard / base-guard` is required on main, pinned to 15368, in exactly
+#    the repos `base_guard_main` lists (docs/base-guard.md).
 # Run: test/rulesets-files.test.sh
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
@@ -196,6 +198,38 @@ for f in '.parameters.require_code_owner_review = false' '.enforcement = "evalua
   if code_owner_on_main_ok "$cx"; then ko "control: code-owner check passed with $f"; else ok "control: code-owner check refused $f"; fi
 done
 rm -f "$cx"
+
+# base-guard (docs/base-guard.md): required on main only where the caller is on
+# main and pins a .github commit that includes the Dependabot lane (#83).
+# Without the caller, every PR into main waits forever on a missing check;
+# with an older pin, Dependabot security PRs into main fail. A repo joins this
+# list only after checking both on its main (boonty-io/.github#99).
+base_guard_main=(api-core api-webapp webapp-admin webapp-business webapp-core)
+base_guard_ok() { # base_guard_ok <file>: main requires base-guard / base-guard pinned to GitHub Actions
+  main_checks "$1" | grep -qx 'base-guard / base-guard 15368'
+}
+for r in "${base_guard_main[@]}"; do
+  if base_guard_ok "rulesets/repos/$r.json"; then ok "$r main requires base-guard / base-guard"
+  else ko "$r main does not require base-guard / base-guard pinned to 15368"; fi
+done
+for f in "${files[@]}"; do
+  r="$(basename "$f" .json)"
+  case " ${base_guard_main[*]} " in *" $r "*) continue ;; esac
+  if main_checks "$f" | grep -q '^base-guard / base-guard '; then ko "$f: main requires base-guard, but $r is not in base_guard_main (caller and #83 pin on main unchecked)"; fi
+done
+bad="$(jq -r '.[] | .name as $n | .rules[] | select(.type == "required_status_checks")
+  | .parameters.required_status_checks[] | select(.context == "base-guard / base-guard" and .integration_id != 15368)
+  | "\(input_filename) \($n)"' "${files[@]}")"
+if [ -z "$bad" ]; then ok "every base-guard / base-guard is pinned to integration 15368"; else ko "base-guard not pinned to 15368: $bad"; fi
+bx="$(mktemp)"; trap 'rm -f "$fx" "$bx"' EXIT
+bg='{"name":"Main","enforcement":"active","conditions":{"ref_name":{"include":["refs/heads/main"],"exclude":[]}},"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"base-guard / base-guard","integration_id":15368}]}}]}'
+jq -n --argjson r "$bg" '[$r]' > "$bx"
+if base_guard_ok "$bx"; then ok "control: a main ruleset requiring base-guard passes"; else ko "control: a correct base-guard rule is refused"; fi
+for f in '.rules[0].parameters.required_status_checks[0].integration_id = 1' '.conditions.ref_name.include = ["refs/heads/staging"]' '.rules[0].parameters.required_status_checks[0].context = "base-guard"'; do
+  jq -n --argjson r "$bg" "[\$r | $f]" > "$bx"
+  if base_guard_ok "$bx"; then ko "control: base-guard check passed with $f"; else ok "control: base-guard check refused $f"; fi
+done
+rm -f "$bx"
 
 echo; [ "$fail" -eq 0 ] && echo "all passed" || echo "$fail failed"
 [ "$fail" -eq 0 ]

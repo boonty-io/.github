@@ -39,6 +39,12 @@ A called workflow reports as `<caller job> / <called job>`, so the template's ca
 that a required context in `rulesets/repos/<repo>.json` only after the caller is on `main`, or
 the queue waits on a context that never reports.
 
+Required on `main` (boonty-io/.github#99), pinned to integration 15368, in the repos that
+`base_guard_main` in `test/rulesets-files.test.sh` lists. A repo joins that list only once its `main`
+has the caller, pinned to a .github commit that includes the Dependabot lane (#83). The test refuses
+the context on any other repo's `main`. This check blocks a mistaken base, not a determined author
+(see "What it does not stop").
+
 ## Callers
 
 | Repo | `delivery_branch` | Notes |
