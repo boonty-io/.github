@@ -39,6 +39,14 @@ A called workflow reports as `<caller job> / <called job>`, so the template's ca
 that a required context in `rulesets/repos/<repo>.json` only after the caller is on `main`, or
 the queue waits on a context that never reports.
 
+Required on `main` (boonty-io/.github#99), pinned to integration 15368: api-core, api-webapp,
+webapp-admin, webapp-business, webapp-core. On 2026-12-15 each `main` had the caller, pinned to
+a .github commit that includes the Dependabot lane (#83), and its last release PR got a
+`base-guard` success on `pull_request` and `merge_group`. `test/rulesets-files.test.sh` pins
+that exact list, so adding a repo means checking both on its `main` first. Waiting:
+api-pos (its `main` pins 5935284, before #83; joins after its next staging→main release) and
+pos-app-android (no caller on `main` yet; joins after its next develop→main release).
+
 ## Callers
 
 | Repo | `delivery_branch` | Notes |

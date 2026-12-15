@@ -63,6 +63,10 @@
           "do_not_enforce_on_create": false,
           "required_status_checks": [
             {
+              "context": "base-guard / base-guard",
+              "integration_id": 15368
+            },
+            {
               "context": "ci/build",
               "integration_id": 15368
             },
