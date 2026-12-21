@@ -68,6 +68,7 @@ jobs:
       - run: test/lean-diff-ok.test.sh
       - run: test/bump-reproduces.test.sh
       - run: test/gate-content-hash.test.sh
+      - run: test/ci-status-post.test.sh
       - run: test/pin-bump.test.sh
       - run: test/pin-bump-reproduces.test.sh
       - name: PyYAML for the install-release-tool tests
