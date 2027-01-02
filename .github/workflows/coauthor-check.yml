@@ -34,7 +34,7 @@ on:
       runs_on:
         description: Runner label (a JSON string or array), e.g. '"ubuntu-latest"' or '["self-hosted","deskmini"]'.
         required: false
-        default: '"ubuntu-latest"'
+        default: '"ubuntu-slim"'
         type: string
 
 permissions: {}

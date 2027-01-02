@@ -112,7 +112,7 @@ jobs:
     needs: scan
     # Also after a failed, timed-out or cancelled scan: that files "left no report".
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: read

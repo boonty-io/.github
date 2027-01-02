@@ -10,7 +10,7 @@ Copy [`templates/issue-link-check.yml`](../templates/issue-link-check.yml) into 
 
 Inputs:
 - `enforce` (boolean, default `false`): fail the check when the verdict is a fail or unknown.
-- `runs_on` (default `"ubuntu-latest"`): the runner, as in the other shared workflows.
+- `runs_on` (default `"ubuntu-slim"`): the runner, as in the other shared workflows.
 
 ## What it checks
 

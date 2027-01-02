@@ -24,7 +24,7 @@ author stays the bot. The repository's required checks and review are the contro
 
 Copy [`templates/base-guard.yml`](../templates/base-guard.yml) into the repo's
 `.github/workflows/`, pin the `uses:` commit, and set `delivery_branch`. `runs_on` picks the
-runner as a JSON string or array (default `'"ubuntu-latest"'`, or `'["self-hosted","deskmini"]'`),
+runner as a JSON string or array (default `'"ubuntu-slim"'`, or `'["self-hosted","deskmini"]'`),
 as in `coauthor-check.yml`. The caller must grant
 `contents: read` and `pull-requests: read`: a reusable workflow's token can never exceed its
 caller's, and the `merge_group` run reads the queued PR from the API.
