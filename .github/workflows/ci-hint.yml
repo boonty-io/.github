@@ -83,7 +83,7 @@ jobs:
     concurrency:
       group: ci-hint-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}-${{ (github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'ready_for_review' && github.event.pull_request.draft) && 'hint' || 'request' }}
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 3
     permissions:
       contents: read

@@ -54,9 +54,12 @@ jobs:
   # Which PR a queue entry is for, named from the queue ref. A PR event
   # names its PR itself, and a queue entry's status sha comes from the event
   # (verify), so a failure here cannot leave anything without a status.
+  # Only a queue entry needs it. Skipped on a PR event, where `bump` and
+  # `verify` still run: their `!cancelled()` accepts a skipped need.
   target:
     name: target
-    runs-on: ubuntu-latest
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: read        # the parser script
@@ -64,12 +67,11 @@ jobs:
       pr: ${{ steps.t.outputs.pr }}
     steps:
       - name: Fail when this workflow cannot see its own commit
-        if: github.event_name == 'merge_group' && job.workflow_sha == ''
+        if: job.workflow_sha == ''
         run: |
           echo "::error::job.workflow_sha is empty, so this workflow cannot check out its own commit of boonty-io/.github"
           exit 1
       - name: Check out the parser
-        if: github.event_name == 'merge_group'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: boonty-io/.github
@@ -82,7 +84,6 @@ jobs:
 
       - name: Name the queued pull request
         id: t
-        if: github.event_name == 'merge_group'
         env:
           HEAD_REF: ${{ github.event.merge_group.head_ref }}
           BASE_REF: ${{ github.event.merge_group.base_ref }}
@@ -99,11 +100,24 @@ jobs:
   # The published `boonty-ai sync` runs in this job, on its own runner. Its
   # token has no statuses: write, so nothing that runs inside `sync` (a
   # process it leaves behind included) can post gates/verified.
+  # It stays on ubuntu-latest: `sync` is the published package run by npm, and
+  # ubuntu-slim ships another Node major.
+  #
+  # Keyed on the PR title, which both PR events carry (the receipt comment's
+  # issue_comment payload has the title, not the branch); a queue entry has
+  # none, so it always runs. The two substrings are the ones the notices in
+  # the first step test for: every title scripts/gates-verify.sh's
+  # bump_version or pin_bump_sha accepts contains one of them, and contains()
+  # ignores case, so no bump the verify side would exempt skips this job.
+  # test/gates-verify-jobs.test.sh holds that.
   bump:
     name: bump
     needs: target
-    # A failed target job must not stop a PR event's bump check.
-    if: ${{ !cancelled() }}
+    # A failed or skipped target job must not stop a PR event's bump check.
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'merge_group'
+      || contains(github.event.pull_request.title || github.event.issue.title, 'bump @boonty-io/ai-config')
+      || contains(github.event.pull_request.title || github.event.issue.title, 'bump boonty-io/.github')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -255,9 +269,10 @@ jobs:
   verify:
     name: verify
     needs: [target, bump]
-    # A failed bump job must not leave the head without a status.
+    # A failed or skipped bump (or target) job must not leave the head
+    # without a status.
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: read        # the PR head, to hash its diff

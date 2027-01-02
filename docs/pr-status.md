@@ -13,7 +13,7 @@ Copy [`templates/pr-status.yml`](../templates/pr-status.yml) into the repo's `.g
 - `issue_comment` `created` and `edited`, only for a PR comment that starts with `<!-- boonty-plan/v1 `. The job-level `if:` skips every other comment, so they bill nothing;
 - `pull_request_target` `ready_for_review`, `converted_to_draft` and `closed`.
 
-`runs_on` picks the runner. It is a JSON string or array and defaults to `"ubuntu-latest"`. Pass `'["self-hosted","deskmini"]'` to run on the minis.
+`runs_on` picks the runner. It is a JSON string or array and defaults to `"ubuntu-slim"`. Pass `'["self-hosted","deskmini"]'` to run on the minis.
 
 A missing `pr:*` label is created on first use, so the caller does not depend on `boonty-ai issue labels --apply` having run.
 

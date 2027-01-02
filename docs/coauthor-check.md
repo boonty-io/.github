@@ -8,7 +8,7 @@ A repository makes it a required context in its `rulesets/repos/<repo>.json`. On
 
 Copy [`templates/coauthor-check.yml`](../templates/coauthor-check.yml) into the repo's `.github/workflows/` and pin the `uses:` commit. It runs on `pull_request` `opened`, `synchronize` and `reopened`, and on `merge_group` `checks_requested`.
 
-`runs_on` picks the runner. It is a JSON string or array and defaults to `"ubuntu-latest"`. Pass `'["self-hosted","deskmini"]'` to run on the minis.
+`runs_on` picks the runner. It is a JSON string or array and defaults to `"ubuntu-slim"`. Pass `'["self-hosted","deskmini"]'` to run on the minis.
 
 ## What it runs
 
