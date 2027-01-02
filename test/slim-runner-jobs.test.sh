@@ -53,7 +53,10 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yml"))):
                   "timeout-minutes is %r" % t)
             check("%s / %s needs no container or service" % (name, jid),
                   "container" not in job and "services" not in job, "uses container/services")
-            runs = " ".join(str(s.get("run", "")) for s in job.get("steps", []))
-            check("%s / %s runs no docker" % (name, jid), "docker " not in runs, "a step runs docker")
+            steps = job.get("steps", [])
+            runs = " ".join(str(s.get("run", "")) for s in steps)
+            check("%s / %s runs no docker" % (name, jid),
+                  "docker " not in runs and not any(str(s.get("uses", "")).startswith("docker://") for s in steps),
+                  "a step runs docker or uses a docker:// action")
 sys.exit(1 if fail else 0)
 PY
