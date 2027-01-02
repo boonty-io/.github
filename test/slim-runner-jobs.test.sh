@@ -36,10 +36,12 @@ def runner(wf, job):
         return json.loads(inputs["runs_on"]["default"])
     return r
 
+seen = set()
 for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yml"))):
     name = os.path.basename(path)
     wf = yaml.safe_load(open(path))
     for jid, job in (wf.get("jobs") or {}).items():
+        seen.add((name, jid))
         if "uses" in job:
             continue
         r = runner(wf, job)
@@ -58,5 +60,9 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yml"))):
             check("%s / %s runs no docker" % (name, jid),
                   "docker " not in runs and not any(str(s.get("uses", "")).startswith("docker://") for s in steps),
                   "a step runs docker or uses a docker:// action")
+# A listed job that was renamed or removed must not pass by going unseen.
+for name, ids in slim.items():
+    for jid in ids:
+        check("%s / %s exists" % (name, jid), (name, jid) in seen, "no such job")
 sys.exit(1 if fail else 0)
 PY

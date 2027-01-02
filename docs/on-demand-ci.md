@@ -422,7 +422,8 @@ group for these pins; a `boonty-io-github` group it still carries can go.
   `ubuntu-slim`: 1 vCPU in a container, no Docker, a 15-minute job cap, at a
   third of the 2-core per-minute price. Each finishes in seconds and bills
   one minute. `test/slim-runner-jobs.test.sh` holds the list and the limits.
-- Short jobs (lint, typecheck, unit ≤ 5 min, actionlint, audit, verdicts) →
+- Other short jobs (lint, typecheck, unit ≤ 5 min, actionlint, audit, the
+  suites' verdict jobs) →
   `ubuntu-latest`. The org's Enterprise plan includes 50,000 minutes/month
   and after the Blacksmith move the org uses ~25,000; the GitHub minute is
   free, the 2× speed-up saves seconds.
