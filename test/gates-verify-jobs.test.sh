@@ -8,7 +8,8 @@
 #           looser than scripts/gates-verify.sh (exempt_bump, exempt_pin_bump)
 #           on purpose: a title those rules accept must never skip the job,
 #           or the daily bump PRs lose their exemption and fail closed.
-#   verify  always, so gates/verified is always posted.
+#   verify  on every event, whatever target and bump did, so gates/verified
+#           is posted for every open PR and every queue entry.
 #
 # The evaluator covers only what these `if:`s use: github.* paths, quoted
 # strings, ==, &&, ||, !, contains() (case-insensitive, as on GitHub) and
